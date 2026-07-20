@@ -1,0 +1,60 @@
+sequenceDiagram
+  actor User
+  participant UI as PackMaterialPanel
+  participant Reg as PackRegistry
+  participant Store as StorageService(Dexie)
+  participant Refine as refineMaterial
+  participant AI as aiManager
+
+  Note over User,UI: ① 追加素材（行业包=可不断追加的知识文档）
+  User->>UI: 粘贴/上传素材
+  UI->>Store: savePackMaterial(material)
+  UI->>Refine: refineMaterial(packId, materialId, mode)
+
+  alt 在线可用(forced-local / local / cloud)
+    Refine->>AI: chat(mode, buildRefinePrompt(material, baseline))
+    AI-->>Refine: 结构化候选条目 JSON
+  else 离线 / AI 不可用(AIUnavailableError)
+    Refine->>Refine: ruleExtract(关键词抽取)
+  end
+
+  Refine->>Store: savePackLearning(suggested...)
+  Refine-->>UI: PackLearning[] (suggested)
+
+  Note over User,UI: ② 用户确认 → 精炼进行业包内容（向前兼容）
+  UI->>User: 展示建议条目
+  User->>UI: 接受 / 拒绝
+  UI->>Store: acceptLearning(id) / rejectLearning(id)
+  Store->>Reg: invalidate(packId)
+  Reg->>Reg: 重合并 accepted → resolved pack
+  Note over Reg: 下次 getIndustryPack / generatePlan 返回精炼后内容
+
+---
+
+sequenceDiagram
+  actor User
+  participant Dlg as ProjectDetailPage(Chip)
+  participant TIO as TemplateIO
+  participant Exp as Exporter
+  participant Ren as DocRenderer
+  participant Store as StorageService
+  participant Doc as DocEditor
+
+  Note over User,Doc: 在线填写（复用现有 DocEditorPage 新页面）
+  User->>Dlg: 点击文档 Chip
+  Dlg->>Doc: 打开 DocEditorPage(路由 /doc/:docId)
+  User->>Doc: 填写字段（红字提示）
+  User->>Doc: 点击「提交（本地）」
+  Doc->>Store: saveDoc(doc)  [IndexedDB]
+
+  Note over User,Exp: 模板下载（空白，不带项目数据）
+  User->>TIO: 点击「下载模板（空白）」
+  TIO->>Exp: exportBlankTemplate(templateId)
+  Exp->>Ren: renderToDocx(blankIR from fallbackIr)
+  Ren-->>Exp: Blob(docx)
+  Exp-->>User: saveAs(模板_名称_空白模板.docx)
+
+  Note over User,Exp: 入口2（可选）：ProjectDetailPage Chip 旁下载图标
+  User->>Dlg: 点击 Chip 下载图标
+  Dlg->>Exp: exportBlankTemplate(templateId)
+  Exp-->>User: saveAs(空白模板.docx)

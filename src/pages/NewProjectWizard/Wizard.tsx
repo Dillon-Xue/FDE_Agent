@@ -1,0 +1,155 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import { Box, Paper, Stepper, Step, StepLabel, Button, Typography, CircularProgress, Snackbar, Alert } from '@mui/material';
+import type { IndustryId, ProjectOverview, Attachment } from '../../types';
+import { getIndustryPack, AUTO_SENSITIVE } from '../../data/industryPacks';
+import { createProjectFromInput, generateProjectDocs, type NewProjectInput } from '../../data/planGenerator';
+import { useProjectStore } from '../../store/useProjectStore';
+import { IndustryPicker } from '../../components/wizard/IndustryPicker';
+import { OverviewForm } from '../../components/wizard/OverviewForm';
+import { ImportDropzone } from '../../components/wizard/ImportDropzone';
+import { resolveAiMode } from '../../data/planGenerator';
+
+function emptyOverview(): ProjectOverview {
+  return {
+    client: '',
+    industryName: '',
+    period: { start: '', end: '' },
+    budget: '',
+    cost: '',
+    customerNeeds: '',
+    customerPainPoints: '',
+    transformGoals: '',
+    integrationSystems: '',
+    customerTools: '',
+    overview: '',
+  };
+}
+
+function computeWeeks(period: { start: string; end: string }): number {
+  if (!period.start || !period.end) return 8;
+  const a = new Date(period.start).getTime();
+  const b = new Date(period.end).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return 8;
+  return Math.max(1, Math.round((b - a) / (7 * 86400000)));
+}
+
+/** 新建项目向导（多步：选行业 → 填概述+导入 → 确认生成）。interaction-spec §4.2-4.4。 */
+export function NewProjectWizard() {
+  const navigate = useNavigate();
+  const addProject = useProjectStore((s) => s.addProject);
+  const saveAttachment = useProjectStore((s) => s.saveAttachment);
+
+  const [activeStep, setActiveStep] = useState(0);
+  const [industryId, setIndustryId] = useState<IndustryId>('medical');
+  const [overview, setOverview] = useState<ProjectOverview>(emptyOverview());
+  const [userSensitive, setUserSensitive] = useState(false);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const pack = getIndustryPack(industryId);
+  const autoSensitive = AUTO_SENSITIVE.includes(industryId);
+  const sensitive = autoSensitive || userSensitive;
+  const aiMode = resolveAiMode(sensitive);
+
+  const requiredOk =
+    overview.client.trim() &&
+    overview.customerNeeds.trim() &&
+    overview.customerPainPoints.trim() &&
+    overview.transformGoals.trim() &&
+    overview.overview.trim() &&
+    overview.period.start &&
+    overview.period.end;
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    setToast('正在本地生成 7 阶段计划 + 阶段交付物文档…');
+    const input: NewProjectInput = {
+      industryId,
+      industryName: pack.name,
+      sensitive,
+      totalWeeks: computeWeeks(overview.period),
+      overview: { ...overview, industryName: pack.name },
+    };
+    const project = createProjectFromInput(input);
+    const attachments = attachment ? [{ ...attachment, projectId: project.projectId }] : [];
+    const docs = await generateProjectDocs(project, attachments);
+    await addProject(project, docs);
+    if (attachment) await saveAttachment({ ...attachment, projectId: project.projectId });
+    setGenerating(false);
+    setToast('');
+    navigate(`/projects/${project.projectId}`);
+  };
+
+  return (
+    <Box>
+      <Link to="/dashboard" style={{ textDecoration: 'none' }}>
+        <Button sx={{ mb: 1, color: '#64748B', textTransform: 'none' }}>← 返回工作台</Button>
+      </Link>
+      <Typography variant="h6" sx={{ mb: 2 }}>新建项目</Typography>
+      <Stepper activeStep={activeStep} sx={{ mb: 3 }}>
+        <Step><StepLabel>选行业</StepLabel></Step>
+        <Step><StepLabel>填项目概述</StepLabel></Step>
+        <Step><StepLabel>确认生成</StepLabel></Step>
+      </Stepper>
+
+      <Paper sx={{ p: 3 }}>
+        {activeStep === 0 && <IndustryPicker selected={industryId} onSelect={setIndustryId} />}
+
+        {activeStep === 1 && (
+          <Box>
+            <OverviewForm
+              overview={overview}
+              onChange={setOverview}
+              sensitive={sensitive}
+              autoSensitive={autoSensitive}
+              onSensitiveChange={setUserSensitive}
+            />
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>或：拖入文件自动识别导入</Typography>
+              <ImportDropzone
+                aiMode={aiMode}
+                onImported={(res) => {
+                  setOverview((prev) => ({ ...prev, ...res.fields, period: res.fields.period ?? prev.period }));
+                  setAttachment(res.attachment);
+                  setToast('已解析并回填输入框');
+                }}
+              />
+            </Box>
+          </Box>
+        )}
+
+        {activeStep === 2 && (
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>确认项目档案</Typography>
+            <Paper variant="outlined" sx={{ p: 2, background: '#F8FAFC' }}>
+              <Typography variant="body2">行业：{pack.name}（{pack.depth === 'deep' ? '深' : '基础'}）</Typography>
+              <Typography variant="body2">客户：{overview.client || '—'}</Typography>
+              <Typography variant="body2">周期：{overview.period.start} ~ {overview.period.end}</Typography>
+              <Typography variant="body2">预算：{overview.budget || '—'} · 成本：{overview.cost || '—'}</Typography>
+              <Typography variant="body2">敏感：{sensitive ? '是（强制本地）' : '否'} · AI 模式：{aiMode}</Typography>
+              <Typography variant="body2">需求：{overview.customerNeeds || '—'}</Typography>
+              {attachment && <Typography variant="caption" color="text.secondary">已导入附件：{attachment.originalName}</Typography>}
+            </Paper>
+          </Box>
+        )}
+      </Paper>
+
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 3 }}>
+        <Button disabled={activeStep === 0} onClick={() => setActiveStep((s) => s - 1)}>上一步</Button>
+        {activeStep < 2 ? (
+          <Button variant="contained" disabled={activeStep === 1 && !requiredOk} onClick={() => setActiveStep((s) => s + 1)}>
+            下一步
+          </Button>
+        ) : (
+          <Button variant="contained" disabled={generating} onClick={handleGenerate} startIcon={generating ? <CircularProgress size={16} color="inherit" /> : null}>
+            {generating ? '本地生成中…' : '生成 7 阶段计划 + 交付物文档 →'}
+          </Button>
+        )}
+      </Box>
+
+      <Snackbar open={!!toast} autoHideDuration={1500} onClose={() => setToast('')} message={toast} />
+    </Box>
+  );
+}

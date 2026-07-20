@@ -1,0 +1,96 @@
+classDiagram
+  direction TB
+
+  class IndustryPack {
+    +IndustryId industryId
+    +string name
+    +string version
+    +PackDepth depth
+    +IndustryKnowledge knowledge
+    +Partial~Record~number,StageEnrichment~~ stageEnrichments
+    +ComplianceCheck[] complianceChecks
+    +PainPoint[] painPoints
+    +RiskPoint[] risks
+    +AIEntry[] aiEntryPoints
+    +string[] templates
+  }
+
+  class IndustryKnowledge {
+    +string[] notes
+    +string[] painPoints
+    +string[] difficulties
+    +string[] policies
+    +string[] processes
+    +string[] workHabits
+    +string[] unspokenRules
+  }
+
+  class StageEnrichment {
+    +string[] notes
+    +string[] tasks
+    +RiskItem[] risks
+    +string[] aiEntryPoints
+    +string[] aiLimitations
+    +string[] archHints
+    +string[] reportPoints
+  }
+
+  class PackMaterial {
+    +string materialId
+    +IndustryId packId
+    +string title
+    +string content
+    +'note'|'doc'|'case' kind
+    +'user'|'doc'|'attachment' source
+    +string addedAt
+    +string summary
+    +string[] tags
+  }
+
+  class PackLearning {
+    +string learningId
+    +IndustryId packId
+    +LearningCategory category
+    +number[] stageHint
+    +string text
+    +RiskLevel level
+    +'block'|'warn' severity
+    +string[] sourceMaterialIds
+    +'suggested'|'accepted'|'rejected' status
+    +string addedAt
+  }
+
+  class PackRegistry {
+    -Map~IndustryId,IndustryPack~ cache
+    -boolean hydrated
+    +hydratePacks() Promise~void~
+    +getIndustryPack(id) IndustryPack
+    +listIndustryPacks() IndustryPack[]
+    +invalidate(id) void
+  }
+
+  class StorageService {
+    <<interface>>
+    +savePackMaterial(m) Promise~void~
+    +getPackMaterial(id) Promise~PackMaterial~
+    +listPackMaterials(packId) Promise~PackMaterial[]~
+    +savePackLearning(l) Promise~void~
+    +listPackLearnings(packId) Promise~PackLearning[]~
+    +acceptLearning(id) Promise~void~
+    +rejectLearning(id) Promise~void~
+  }
+
+  class DexieAdapter {
+    +packMaterials Table
+    +packLearnings Table
+  }
+
+  IndustryPack "1" *-- "1" IndustryKnowledge
+  IndustryPack "1" *-- "7" StageEnrichment
+  PackMaterial "0..*" --> "1" IndustryPack : belongsTo(packId)
+  PackLearning "0..*" --> "1" IndustryPack : refines(packId)
+  PackRegistry ..> IndustryPack : merges baseline + accepted learnings
+  StorageService <|.. DexieAdapter
+  DexieAdapter ..> PackMaterial : persists
+  DexieAdapter ..> PackLearning : persists
+  PackRegistry ..> StorageService : loads accepted learnings

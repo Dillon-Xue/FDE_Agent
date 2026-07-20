@@ -1,0 +1,108 @@
+-- ============================================================================
+-- FDE Agent v2 SQLite 参考 DDL（prod: better-sqlite3, <dataDir>/fde.db）
+-- dev 阶段由 DexieAdapter(IndexedDB) 同结构实现，字段保持一致。
+-- 见 architecture-v2 §1.2「SQLite 表概览」。
+-- ============================================================================
+
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  industry_id   TEXT NOT NULL,
+  overview_json TEXT NOT NULL,          -- ProjectOverview JSON
+  common_json   TEXT NOT NULL,          -- CommonContent JSON
+  ai_mode       TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  current_stage INTEGER NOT NULL,
+  period_json   TEXT NOT NULL,
+  sensitive     INTEGER NOT NULL DEFAULT 0,
+  paused        INTEGER NOT NULL DEFAULT 0,
+  deleted       INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL,
+  client        TEXT NOT NULL DEFAULT '',
+  requirement_version TEXT NOT NULL DEFAULT 'V1.0.0'
+);
+
+CREATE TABLE IF NOT EXISTS stages (
+  project_id  TEXT NOT NULL,
+  stage       INTEGER NOT NULL,
+  plancard_json TEXT NOT NULL,
+  PRIMARY KEY (project_id, stage)
+);
+
+CREATE TABLE IF NOT EXISTS docs (
+  doc_id      TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  stage       INTEGER NOT NULL,
+  template_id TEXT NOT NULL,
+  format      TEXT NOT NULL,
+  version     TEXT NOT NULL,
+  ir_json     TEXT NOT NULL,           -- SectionNode[] JSON
+  field_map_json TEXT NOT NULL,
+  completion  REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stage_io (
+  project_id  TEXT NOT NULL,
+  stage       INTEGER NOT NULL,
+  kind        TEXT NOT NULL,           -- 'inputs' | 'outputs'
+  items_json  TEXT NOT NULL,
+  PRIMARY KEY (project_id, stage, kind)
+);
+
+CREATE TABLE IF NOT EXISTS requirement_versions (
+  project_id  TEXT NOT NULL,
+  version     TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  linked_docs_json TEXT NOT NULL,
+  change_note TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (project_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  mime        TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  stored_path TEXT NOT NULL,
+  embedded    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS knowledge (
+  id          TEXT PRIMARY KEY,
+  layer       TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL DEFAULT '',
+  source      TEXT NOT NULL DEFAULT '',
+  confidence  TEXT NOT NULL DEFAULT '中'
+);
+
+CREATE TABLE IF NOT EXISTS industry_overrides (
+  industry_id TEXT PRIMARY KEY,
+  override_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS embeddings (
+  id            TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL,
+  attachment_id TEXT NOT NULL,
+  chunk_idx     INTEGER NOT NULL,
+  text          TEXT NOT NULL,
+  vector_json   TEXT NOT NULL
+);
+
+-- 索引
+CREATE INDEX IF NOT EXISTS idx_projects_industry ON projects(industry_id);
+CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
+CREATE INDEX IF NOT EXISTS idx_docs_project ON docs(project_id);
+CREATE INDEX IF NOT EXISTS idx_versions_project ON requirement_versions(project_id);
+CREATE INDEX IF NOT EXISTS idx_attachments_project ON attachments(project_id);
+CREATE INDEX IF NOT EXISTS idx_embeddings_project ON embeddings(project_id);
