@@ -186,18 +186,6 @@ npm run build    # 生产构建到 dist/（tsc -b && vite build）
 npm run test     # 单元测试（vitest，17 用例基线）
 ```
 
-### 在 WSL（FDE 发行版）中开发
-
-代码权威位置：`/home/dillon/fde-build/prototype`。WSL 默认 PATH 不含 Linux 版 node，需先注入：
-
-```bash
-export PATH="/home/dillon/.local/node-v22.22.2-linux-x64/bin:$PATH"
-cd /home/dillon/fde-build/prototype
-```
-
-Git 提交 / 推送也必须在 WSL 内执行（Windows 侧 SSH 连 GitHub 报主机密钥错误）。
-
-## 九、质量保障
 
 | 检查项 | 命令 | 标准 |
 |--------|------|------|
