@@ -13,14 +13,43 @@ function extractGuidance(text: string): string | undefined {
   return m ? m[1].trim() : undefined;
 }
 
-/** 从文本抽取 【】 占位符。 */
-function extractPlaceholder(text: string): string | undefined {
-  const m = text.match(/【([^】]*)】/);
-  return m ? m[1].trim() : undefined;
+/**
+ * 从文本抽取占位符，返回**带【】的归一化形式**。
+ * 同时支持两种语法，均归一为【】：
+ *  - 【字段】  → 【字段】
+ *  - {{字段}} → 【字段】
+ * 保留【】标记：下游 collectPlaceholders（要求占位符字段含【】）、DocEngine 字段匹配、
+ * 以及单元格未填提示文案都依赖它识别占位符，故不再剥掉括号。
+ */
+export function extractPlaceholder(text: string): string | undefined {
+  const m = text.match(/【([^】]*)】/) ?? text.match(/\{\{\s*([^}]*?)\s*\}\}/);
+  if (!m) return undefined;
+  // 保留【】标记：下游 collectPlaceholders / DocEngine / 渲染依赖它识别占位符；{{}} 归一为【】。
+  return `【${m[1].trim()}】`;
 }
 
 function stripMarkers(text: string): string {
-  return text.replace(/💡\s*.*/g, '').replace(/【[^】]*】/g, '').trim();
+  return text
+    .replace(/💡\s*.*/g, '')
+    .replace(/【[^】]*】/g, '')
+    .replace(/\{\{\s*[^}]*?\s*\}\}/g, '')
+    .trim();
+}
+
+/**
+ * 用 mammoth 将 docx 字节转为 HTML。
+ * mammoth 在不同运行环境的入参形态不同：
+ *  - Node / vitest（CommonJS 构建）：仅接受 Buffer（{buffer}），传 ArrayBuffer 会报
+ *    "Could not find file in options"；
+ *  - 浏览器（Vite 打包的 browser 构建）：接受 {arrayBuffer}。
+ * 这里做环境探测：存在全局 Buffer 时走 Buffer 路径，否则走 arrayBuffer 路径，
+ * 使同一份代码在浏览器与 vitest(jsdom) 下都能解析真实 docx，便于端到端契约测试。
+ */
+function convertDocxToHtml(buffer: ArrayBuffer): Promise<string> {
+  if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+    return mammoth.convertToHtml({ buffer: Buffer.from(buffer) }).then((r) => r.value);
+  }
+  return mammoth.convertToHtml({ arrayBuffer: buffer }).then((r) => r.value);
 }
 
 /**
@@ -28,8 +57,7 @@ function stripMarkers(text: string): string {
  * mammoth 输出 HTML，再经 DOMParser 抽取结构。
  */
 export async function parseDocx(buffer: ArrayBuffer, templateId: string): Promise<TemplateIR> {
-  const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
-  const html = result.value;
+  const html = await convertDocxToHtml(buffer);
   const doc = new DOMParser().parseFromString(html, 'text/html');
 
   let counter = 0;

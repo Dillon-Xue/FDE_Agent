@@ -4,4 +4,5 @@
 
 export * from './domain';
 export * from './template';
+export * from './sop';
 export * from './ai';

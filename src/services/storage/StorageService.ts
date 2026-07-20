@@ -14,6 +14,12 @@ import type {
   IndustryPack,
   PackMaterial,
   IndustryId,
+  UserTemplate,
+  SopDoc,
+  SopCategory,
+  SopIndustryLink,
+  SopVersion,
+  SopFilter,
 } from '../../types';
 
 export interface StorageService {
@@ -69,4 +75,46 @@ export interface StorageService {
   updatePackMaterial(id: string, patch: Partial<PackMaterial>): Promise<void>;
   /** 删除资料。 */
   deletePackMaterial(id: string): Promise<void>;
+
+  // ---- v1.1.0：用户自定义模板覆盖（userTemplates 表，绝不动内置 17 模板） ----
+
+  /** 取单个用户模板覆盖。 */
+  getUserTemplate(templateId: string): Promise<UserTemplate | undefined>;
+  /** 保存（新增或更新）用户模板覆盖。 */
+  saveUserTemplate(t: UserTemplate): Promise<void>;
+  /** 列出全部用户模板覆盖。 */
+  listUserTemplates(): Promise<UserTemplate[]>;
+  /** 删除单个用户模板覆盖（还原为内置）。 */
+  deleteUserTemplate(templateId: string): Promise<void>;
+
+  // ---- v1.1.0：SOP 模块（sopDocs / sopCategories / sopLinks / sopVersions） ----
+
+  /** 首次启动时填充种子 SOP（sopDocs 为空时写入；内置 7 条，source:'seed'）。 */
+  ensureSeedSop(): Promise<void>;
+
+  /** 保存（新增或更新）SOP 文档。 */
+  saveSop(sop: SopDoc): Promise<void>;
+  /** 取单个 SOP 文档。 */
+  getSop(id: string): Promise<SopDoc | undefined>;
+  /** 列出 SOP 文档（可选筛选：关键词/分类/标签/状态/行业/收藏）。 */
+  listSops(filter?: SopFilter): Promise<SopDoc[]>;
+  /** 删除 SOP 文档。 */
+  deleteSop(id: string): Promise<void>;
+
+  /** 保存（新增或更新）SOP 分类。 */
+  saveSopCategory(c: SopCategory): Promise<void>;
+  /** 列出全部 SOP 分类。 */
+  listSopCategories(): Promise<SopCategory[]>;
+
+  /** 保存（新增或更新）SOP-行业关联边。 */
+  saveSopLink(link: SopIndustryLink): Promise<void>;
+  /** 删除 SOP-行业关联边。 */
+  deleteSopLink(id: string): Promise<void>;
+  /** 列出关联边（可按 sopId / industryId 过滤）。 */
+  listSopLinks(sopId?: string, industryId?: string): Promise<SopIndustryLink[]>;
+
+  /** 保存 SOP 版本快照。 */
+  saveSopVersion(v: SopVersion): Promise<void>;
+  /** 列出某 SOP 的版本快照（按版本倒序）。 */
+  listSopVersions(sopId: string): Promise<SopVersion[]>;
 }

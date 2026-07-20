@@ -1,6 +1,7 @@
 // ============================================================================
 // DexieAdapter —— 基于 IndexedDB 的存储实现（dev 兜底，浏览器直接跑）
 // 与 SQLite 表结构（schema.sql）保持字段一致，使架构切换零改动。
+// v1.1.0：新增 userTemplates / sopDocs / sopCategories / sopLinks / sopVersions 表。
 // ============================================================================
 
 import Dexie, { type Table } from 'dexie';
@@ -14,8 +15,15 @@ import type {
   IndustryPack,
   PackMaterial,
   IndustryId,
+  UserTemplate,
+  SopDoc,
+  SopCategory,
+  SopIndustryLink,
+  SopVersion,
+  SopFilter,
 } from '../../types';
 import type { StorageService } from './StorageService';
+import { buildSeedSops } from '../../data/seedSop';
 
 interface SettingRow {
   key: string;
@@ -25,7 +33,8 @@ interface SettingRow {
 /**
  * 本地数据库。表结构对应 schema.sql：
  * projects / docs / versions / attachments / knowledge / settings
- * 自定义行业包与资料（v2 新增）：customPacks / packMaterials
+ * 自定义行业包与资料（v2）：customPacks / packMaterials
+ * v1.1.0：userTemplates / sopDocs / sopCategories / sopLinks / sopVersions
  */
 class FdeDatabase extends Dexie {
   projects!: Table<Project, string>;
@@ -36,6 +45,11 @@ class FdeDatabase extends Dexie {
   settings!: Table<SettingRow, string>;
   customPacks!: Table<IndustryPack, string>;
   packMaterials!: Table<PackMaterial, string>;
+  userTemplates!: Table<UserTemplate, string>;
+  sopDocs!: Table<SopDoc, string>;
+  sopCategories!: Table<SopCategory, string>;
+  sopLinks!: Table<SopIndustryLink, string>;
+  sopVersions!: Table<SopVersion, string>;
 
   constructor() {
     super('fde-agent');
@@ -51,6 +65,14 @@ class FdeDatabase extends Dexie {
     this.version(2).stores({
       customPacks: 'industryId',
       packMaterials: 'id, industryId',
+    });
+    // v1.1.0：新增用户模板覆盖与 SOP 全套表（增量升级）
+    this.version(3).stores({
+      userTemplates: 'templateId',
+      sopDocs: 'id, status, favorite, categoryId, updatedAt',
+      sopCategories: 'id, parentId',
+      sopLinks: 'id, sopId, industryId',
+      sopVersions: 'id, sopId, version',
     });
   }
 }
@@ -167,5 +189,105 @@ export class DexieAdapter implements StorageService {
 
   async deletePackMaterial(id: string): Promise<void> {
     await this.db.packMaterials.delete(id);
+  }
+
+  // ---- v1.1.0：用户自定义模板覆盖 ----
+
+  async getUserTemplate(templateId: string): Promise<UserTemplate | undefined> {
+    return this.db.userTemplates.get(templateId);
+  }
+
+  async saveUserTemplate(t: UserTemplate): Promise<void> {
+    await this.db.userTemplates.put(t);
+  }
+
+  async listUserTemplates(): Promise<UserTemplate[]> {
+    return this.db.userTemplates.toArray();
+  }
+
+  async deleteUserTemplate(templateId: string): Promise<void> {
+    await this.db.userTemplates.delete(templateId);
+  }
+
+  // ---- v1.1.0：SOP 模块 ----
+
+  async ensureSeedSop(): Promise<void> {
+    const count = await this.db.sopDocs.count();
+    if (count > 0) return;
+    const seeds = buildSeedSops();
+    await this.db.sopDocs.bulkPut(seeds);
+  }
+
+  async saveSop(sop: SopDoc): Promise<void> {
+    await this.db.sopDocs.put(sop);
+  }
+
+  async getSop(id: string): Promise<SopDoc | undefined> {
+    return this.db.sopDocs.get(id);
+  }
+
+  async listSops(filter?: SopFilter): Promise<SopDoc[]> {
+    let rows = await this.db.sopDocs.toArray();
+    if (filter?.categoryId) rows = rows.filter((s) => s.categoryId === filter.categoryId);
+    if (filter?.status) rows = rows.filter((s) => s.status === filter.status);
+    if (filter?.tag) rows = rows.filter((s) => s.tags.includes(filter.tag!));
+    if (filter?.industryId) rows = rows.filter((s) => s.industryIds.includes(filter.industryId!));
+    if (filter?.favorite) rows = rows.filter((s) => s.favorite);
+    if (filter?.search) {
+      const q = filter.search.trim().toLowerCase();
+      rows = rows.filter(
+        (s) =>
+          s.title.toLowerCase().includes(q) ||
+          s.content.toLowerCase().includes(q) ||
+          s.tags.some((t) => t.toLowerCase().includes(q)),
+      );
+    }
+    // 收藏置顶，其余按更新时间倒序
+    rows.sort((a, b) => {
+      if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+      return a.updatedAt < b.updatedAt ? 1 : -1;
+    });
+    return rows;
+  }
+
+  async deleteSop(id: string): Promise<void> {
+    await this.db.sopDocs.delete(id);
+    // 级联：删除该 SOP 的全部关联边与版本快照
+    const links = await this.db.sopLinks.where('sopId').equals(id).toArray();
+    await this.db.sopLinks.bulkDelete(links.map((l) => l.id));
+    const versions = await this.db.sopVersions.where('sopId').equals(id).toArray();
+    await this.db.sopVersions.bulkDelete(versions.map((v) => v.id));
+  }
+
+  async saveSopCategory(c: SopCategory): Promise<void> {
+    await this.db.sopCategories.put(c);
+  }
+
+  async listSopCategories(): Promise<SopCategory[]> {
+    return this.db.sopCategories.toArray();
+  }
+
+  async saveSopLink(link: SopIndustryLink): Promise<void> {
+    await this.db.sopLinks.put(link);
+  }
+
+  async deleteSopLink(id: string): Promise<void> {
+    await this.db.sopLinks.delete(id);
+  }
+
+  async listSopLinks(sopId?: string, industryId?: string): Promise<SopIndustryLink[]> {
+    if (sopId) return this.db.sopLinks.where('sopId').equals(sopId).toArray();
+    if (industryId) return this.db.sopLinks.where('industryId').equals(industryId).toArray();
+    return this.db.sopLinks.toArray();
+  }
+
+  async saveSopVersion(v: SopVersion): Promise<void> {
+    await this.db.sopVersions.put(v);
+  }
+
+  async listSopVersions(sopId: string): Promise<SopVersion[]> {
+    const rows = await this.db.sopVersions.where('sopId').equals(sopId).toArray();
+    rows.sort((a, b) => (a.version < b.version ? 1 : -1));
+    return rows;
   }
 }

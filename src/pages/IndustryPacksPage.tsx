@@ -48,9 +48,11 @@ import DownloadIcon from '@mui/icons-material/Download';
 import DeleteIcon from '@mui/icons-material/Delete';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import DescriptionIcon from '@mui/icons-material/Description';
+import AddLinkIcon from '@mui/icons-material/AddLink';
 import { listIndustryPacks, AUTO_SENSITIVE, getPackMaterials } from '../data/industryPacks';
 import { templatesForStage } from '../data/templates';
 import { useIndustryStore } from '../store/useIndustryStore';
+import { IndustrySopLink } from '../components/industry/IndustrySopLink';
 import type { IndustryId, IndustryPack, PackMaterial } from '../types';
 
 /** 该行业包内置 SOP 模板数：覆盖其阶段增强所涉及的全局 SOP 模板并集。 */
@@ -128,6 +130,7 @@ export function IndustryPacksPage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<IndustryPack | null>(null);
   const [materialPack, setMaterialPack] = useState<IndustryPack | null>(null);
+  const [sopLinkPack, setSopLinkPack] = useState<IndustryPack | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   // 订阅行业包 store 版本：自定义包/资料变更后强制重渲染。
@@ -270,9 +273,12 @@ export function IndustryPacksPage() {
         </Grid>
       )}
 
-      <IndustryPackDialog pack={selected} onClose={() => setSelected(null)} onBrowseProjects={() => navigate('/dashboard')} onEditMaterials={(p) => setMaterialPack(p)} />
+      <IndustryPackDialog pack={selected} onClose={() => setSelected(null)} onBrowseProjects={() => navigate('/dashboard')} onEditMaterials={(p) => setMaterialPack(p)} onLinkSop={(p) => setSopLinkPack(p)} />
       <CreatePackDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreated={(p) => { setCreateOpen(false); setSelected(p); }} />
       <MaterialsDialog pack={materialPack} onClose={() => setMaterialPack(null)} />
+
+      {/* v1.1.0：自定义行业包 ↔ SOP 双向关联（内置 13 包只读） */}
+      <IndustrySopLink industryId={sopLinkPack?.industryId ?? ''} open={!!sopLinkPack} onClose={() => setSopLinkPack(null)} />
     </Box>
   );
 }
@@ -286,11 +292,14 @@ function IndustryPackDialog({
   onClose,
   onBrowseProjects,
   onEditMaterials,
+  onLinkSop,
 }: {
   pack: IndustryPack | null;
   onClose: () => void;
   onBrowseProjects: () => void;
   onEditMaterials: (p: IndustryPack) => void;
+  /** v1.1.0：关联 SOP 入口（仅自定义包可用）。 */
+  onLinkSop?: (p: IndustryPack) => void;
 }) {
   // 订阅版本，使资料数量实时刷新
   useIndustryStore((s) => s.version);
@@ -418,6 +427,12 @@ function IndustryPackDialog({
           <DialogActions>
             <Button onClick={() => onEditMaterials(pack)}>编辑资料</Button>
             <Button onClick={onBrowseProjects}>浏览项目</Button>
+            {/* v1.1.0：仅自定义行业包可关联 SOP（内置 13 包只读） */}
+            {pack.custom && onLinkSop && (
+              <Button onClick={() => onLinkSop(pack)} startIcon={<AddLinkIcon />}>
+                关联 SOP
+              </Button>
+            )}
             <Button onClick={onClose} variant="contained">关闭</Button>
           </DialogActions>
         </>

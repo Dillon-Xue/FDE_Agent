@@ -14,6 +14,12 @@ import type {
   IndustryPack,
   PackMaterial,
   IndustryId,
+  UserTemplate,
+  SopDoc,
+  SopCategory,
+  SopIndustryLink,
+  SopVersion,
+  SopFilter,
 } from '../../types';
 import type { StorageService } from './StorageService';
 
@@ -105,5 +111,59 @@ export class SqliteAdapter implements StorageService {
   }
   async deletePackMaterial(_id: string): Promise<void> {
     this.notImplemented();
+  }
+
+  // ---- v1.1.0：用户自定义模板覆盖（prod 桩，T05 接入 Electron 时补全） ----
+
+  async getUserTemplate(_templateId: string): Promise<UserTemplate | undefined> {
+    return this.notImplemented();
+  }
+  async saveUserTemplate(_t: UserTemplate): Promise<void> {
+    this.notImplemented();
+  }
+  async listUserTemplates(): Promise<UserTemplate[]> {
+    return this.notImplemented();
+  }
+  async deleteUserTemplate(_templateId: string): Promise<void> {
+    this.notImplemented();
+  }
+
+  // ---- v1.1.0：SOP 模块（prod 桩，T05 接入 Electron 时补全） ----
+
+  async ensureSeedSop(): Promise<void> {
+    this.notImplemented();
+  }
+  async saveSop(_sop: SopDoc): Promise<void> {
+    this.notImplemented();
+  }
+  async getSop(_id: string): Promise<SopDoc | undefined> {
+    return this.notImplemented();
+  }
+  async listSops(_filter?: SopFilter): Promise<SopDoc[]> {
+    return this.notImplemented();
+  }
+  async deleteSop(_id: string): Promise<void> {
+    this.notImplemented();
+  }
+  async saveSopCategory(_c: SopCategory): Promise<void> {
+    this.notImplemented();
+  }
+  async listSopCategories(): Promise<SopCategory[]> {
+    return this.notImplemented();
+  }
+  async saveSopLink(_link: SopIndustryLink): Promise<void> {
+    this.notImplemented();
+  }
+  async deleteSopLink(_id: string): Promise<void> {
+    this.notImplemented();
+  }
+  async listSopLinks(_sopId?: string, _industryId?: string): Promise<SopIndustryLink[]> {
+    return this.notImplemented();
+  }
+  async saveSopVersion(_v: SopVersion): Promise<void> {
+    this.notImplemented();
+  }
+  async listSopVersions(_sopId: string): Promise<SopVersion[]> {
+    return this.notImplemented();
   }
 }

@@ -225,3 +225,27 @@ export async function deletePackMaterial(id: string): Promise<void> {
   await storage.deletePackMaterial(id);
   await refreshMaterials();
 }
+
+// ---------------------------------------------------------------------------
+// v1.1.0：行业包 ↔ SOP 关联（仅自定义行业包可写；内置 13 包只读，关联展示留 P2）
+// ---------------------------------------------------------------------------
+
+/** 取某行业包关联的 SOP id 列表（内置包返回空数组）。 */
+export function getIndustrySopIds(industryId: IndustryId): string[] {
+  const pack = getIndustryPack(industryId);
+  return pack?.sopIds ?? [];
+}
+
+/**
+ * 写入某行业包的 SOP 关联列表（双向关联的行业侧）。
+ * 仅自定义包生效；内置 13 包只读，写入被忽略（关联展示留 P2）。
+ */
+export async function setIndustrySopIds(industryId: IndustryId, sopIds: string[]): Promise<void> {
+  const builtin = INDUSTRY_PACKS.find((p) => p.industryId === industryId);
+  if (builtin) return; // 内置包只读
+  const pack = CUSTOM_PACKS.find((p) => p.industryId === industryId);
+  if (!pack) return;
+  const next: IndustryPack = { ...pack, sopIds: [...sopIds] };
+  await storage.saveCustomPack(next);
+  CUSTOM_PACKS = CUSTOM_PACKS.map((p) => (p.industryId === industryId ? next : p));
+}

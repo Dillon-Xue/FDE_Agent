@@ -1,6 +1,6 @@
-# FDE Agent v2 — 系统架构与项目目录结构说明
+# FDE Agent v1.1.0 — 系统架构与项目目录结构说明
 
-> 版本：v2.0.0 | 更新日期：2026-07-20 | 项目路径：`D:\A_Study\FDE_Agent\prototype\`
+> 版本：v1.1.0 | 更新日期：2026-07-21 | 项目路径：`D:\A_Study\FDE_Agent\prototype\`
 
 ---
 
@@ -130,10 +130,11 @@ prototype/
 │   ├── routes.tsx               # 路由路径构造器 + 导航项定义
 │   │
 │   ├── types/                   # ★ 类型定义层（领域模型）
-│   │   ├── domain.ts           # 核心领域类型：Project/PlanCard/IOItem/IndustryPack/GeneratedDoc/TimeWindow/DownstreamImpact 等
-│   │   ├── template.ts         # 模板 IR 类型：SectionNode(heading/table/placeholder)/TemplateIR/SopTemplate
+│   │   ├── domain.ts           # 核心领域类型：Project/PlanCard/IOItem/IndustryPack/GeneratedDoc/TimeWindow/DownstreamImpact 等（IndustryPack 增 sopIds?）
+│   │   ├── template.ts         # 模板 IR 类型：SectionNode(heading/table/placeholder)/TemplateIR/UserTemplate/ContractIssue/ContractResult
+│   │   ├── sop.ts              # v1.1.0：SOP 领域模型（SopDoc/SopCategory/SopIndustryLink/SopStatus/SopFilter/SopVersion/SopSource）
 │   │   ├── ai.ts               # AI 相关类型：AiMode/AiProviderConfig
-│   │   └── index.ts            # 类型统一导出
+│   │   └── index.ts            # 类型统一导出（含 sop）
 │   │
 │   ├── data/                    # ★ 数据层（纯函数/无状态）
 │   │   ├── templates.ts        # ★ 17 个 SOP 模板定义（fallbackIr）+ 映射常量(STAGE_OUTPUT_TEMPLATES/STAGE_INPUT_TEMPLATES) + helper builders
@@ -141,7 +142,9 @@ prototype/
 │   │   ├── planGenerator.ts    # ★ 计划生成引擎：generatePlanCard/buildStageDoc/makeDocId/parseDocId/computeDateWindow/formatTimeWindow/createDemoProject
 │   │   ├── commonContent.ts    # 项目级公共内容（去重后的共性字段）
 │   │   ├── downstreamAnalyzer.ts# 跨阶段影响分析规则引擎
-│   │   └── industryPacks/      # 行业知识包（13 内置 + index 聚合）
+│   │   ├── anchorRequirements.ts# v1.1.0：REQUIRED_ANCHORS（遍历 STAGE_OUTPUT_TEMPLATES 反查必需锚点标题）
+│   │   ├── seedSop.ts          # v1.1.0：buildSeedSops() 由 sopStages 7 阶段生成种子 SOP（source:'seed'）
+│   │   └── industryPacks/      # 行业知识包（13 内置 + index 聚合，增 getIndustrySopIds/setIndustrySopIds）
 │   │       ├── index.ts        # 行业包注册/查找/缓存/自定义包 CRUD
 │   │       ├── medical.ts      # 医疗行业（等保三级/NMPA/ICD-10/IRB 等）
 │   │       ├── finance.ts      # 金融行业（算法备案/反洗钱/隐私计算等）
@@ -166,10 +169,14 @@ prototype/
 │   │   │   ├── DocRenderer.ts  # 文档渲染（IR → 可视化组件）
 │   │   │   ├── DocxParser.ts  # DOCX 文件解析（python-docx 桥接）
 │   │   │   └── DocxRenderer.ts # DOCX 文件生成/导出
+│   │   ├── template/            # v1.1.0：模板管理契约服务
+│   │   │   ├── contractValidator.ts# docx 替换契约校验（格式/体积/字体/结构/必需锚点），导出 convertBracesToBrackets
+│   │   │   └── templateResolver.ts  # getEffectiveIr()：用户覆盖优先，否则回退内置 fallbackIr
 │   │   ├── storage/             # 存储抽象层
-│   │   │   ├── StorageService.ts# 存储接口定义（CRUD: Project/Doc/Setting/CustomPack/Material）
-│   │   │   ├── DexieAdapter.ts # ★ IndexedDB 实现（主力适配器）
-│   │   │   ├── SqliteAdapter.ts# SQLite 占位桩（Electron 主进程用）
+│   │   │   ├── StorageService.ts# 存储接口定义（CRUD: Project/Doc/Setting/CustomPack/Material/UserTemplate/Sop*）
+│   │   │   ├── DexieAdapter.ts # ★ IndexedDB 实现（version3，新增 userTemplates/sopDocs/sopCategories/sopLinks/sopVersions + ensureSeedSop）
+│   │   │   ├── SqliteAdapter.ts# SQLite 占位桩（Electron 主进程用，v1.1.0 新方法桩）
+│   │   │   ├── schema.sql      # SQLite DDL（含 v1.1.0 新表）
 │   │   │   └── index.ts        # 适配器工厂
 │   │   ├── ai/                  # AI 服务层
 │   │   │   ├── AIProvider.ts   # AI 接口定义
@@ -183,7 +190,9 @@ prototype/
 │   ├── store/                   # Zustand 状态管理
 │   │   ├── useProjectStore.ts  # ★ 项目状态（CRUD + hydrate/seed demo）
 │   │   ├── useIndustryStore.ts # 行业包状态（自定义包 CRUD + 缓存）
-│   │   └── useSettingStore.ts  # 应用设置状态
+│   │   ├── useSettingStore.ts  # 应用设置状态
+│   │   ├── useSopStore.ts      # v1.1.0：SOP 状态（双向关联行业，ensureSeedSop/linkIndustry/setIndustrySopLinks 等）
+│   │   └── useTemplateStore.ts # v1.1.0：用户模板覆盖状态（saveUserTemplate/deleteUserTemplate/resetAll）
 │   │
 │   ├── components/              # UI 组件
 │   │   ├── common/              # 通用 UI 组件
@@ -201,6 +210,16 @@ prototype/
 │   │   ├── doc/                 # 文档编辑组件
 │   │   │   ├── DocEditor.tsx    # ★ 文档编辑器主组件（递归渲染 heading/table/leaf + 红字表单）
 │   │   │   └── TemplateIO.tsx   # 文档级操作（导出 docx/JSON/zip）
+│   │   ├── template/            # v1.1.0：模板管理组件
+│   │   │   ├── IRNodeEditor.tsx # 递归编辑 SectionNode 树（标题/占位符/表格单元格）
+│   │   │   └── ContractReport.tsx# 展示 ContractIssue 列表（error 红 / warn 黄）
+│   │   ├── sop/                 # v1.1.0：SOP 组件
+│   │   │   ├── SopEditor.tsx    # 左编辑 / 右 react-markdown+remark-gfm 预览
+│   │   │   ├── SopListItem.tsx  # SOP 列表项（标题/状态/标签/收藏/关联行业数）
+│   │   │   ├── SopImportDialog.tsx# 导入 docx(.md)：mammoth 抽文本 / .md 直读
+│   │   │   └── SopIndustryLink.tsx# SOP 侧行业关联对话框（双向同步）
+│   │   ├── industry/            # v1.1.0：行业侧组件
+│   │   │   └── IndustrySopLink.tsx# 行业侧 SOP 关联对话框（仅自定义包可写）
 │   │   ├── workbench/           # 工作台组件
 │   │   │   ├── StatsCards.tsx   # 统计卡片行（总数/进行中/已完成等）
 │   │   │   ├── FilterBar.tsx    # 筛选栏（搜索/行业/状态/阶段/排序）
@@ -210,7 +229,7 @@ prototype/
 │   │   └── wizard/              # 向导组件
 │   │       ├── OverviewForm.tsx # 新建项目·项目概述表单
 │   │       ├── IndustryPicker.tsx# 行业选择器
-│   │       └── ImportDropzone.tsx# 文件拖拽上传区
+│   │       └── ImportDropzone.tsx# 文件拖拽上传区（导入能力保留）
 │   │
 │   ├── pages/                   # 页面组件（路由级）
 │   │   ├── DashboardPage.tsx    # 工作台首页（统计 + 项目列表 + 新建按钮）
@@ -221,8 +240,16 @@ prototype/
 │   │   ├── DocEditorPage.tsx    # 文档编辑页（路由 /projects/:id/doc/:docId）
 │   │   ├── CommonContentPage.tsx# 公共内容页（项目级共性字段管理）
 │   │   ├── RequirementVersionsPage.tsx# 需求版本管理页
-│   │   ├── IndustryPacksPage.tsx# 行业管理页（内置浏览/自定义新建/资料编辑）
-│   │   └── PlaceholderPage.tsx  # 占位页（知识库/导入/设置 - 未实现）
+│   │   ├── IndustryPacksPage.tsx# 行业管理页（内置浏览/自定义新建/资料编辑 + SOP 关联入口）
+│   │   ├── Settings/            # v1.1.0：设置（模板管理）
+│   │   │   ├── SettingsLayout.tsx     # 设置壳（二级导航 + Outlet）
+│   │   │   ├── TemplateManagerPage.tsx# 模板管理（17 模板列表 + 覆盖徽标 + 还原）
+│   │   │   ├── TemplateEditorPage.tsx # 可视化编辑模板 IR（origin:'edit'）
+│   │   │   └── TemplateReplacePage.tsx# docx 替换模板（origin:'replace'）
+│   │   └── Sop/                 # v1.1.0：SOP 模块
+│   │       ├── SopListPage.tsx  # SOP 列表（搜索/分类/收藏置顶/新建/导入）
+│   │       ├── SopDetailPage.tsx# SOP 详情（Markdown 渲染 + 被哪些行业使用）
+│   │       └── SopEditPage.tsx  # 新建/编辑 SOP（upsertSop）
 │   │
 │   └── __tests__/               # 测试
 │       ├── setup.ts             # 测试环境配置
@@ -251,10 +278,15 @@ prototype/
 | `/projects/:id/doc/:docId` | DocEditorPage | 文档编辑器 |
 | `/projects/:id/common` | CommonContentPage | 公共内容管理 |
 | `/projects/:id/versions` | RequirementVersionsPage | 需求版本管理 |
-| `/industry-packs` | IndustryPacksPage | 行业管理 |
-| `/import` | PlaceholderPage | 占位（导入功能） |
-| `/knowledge` | PlaceholderPage | 占位（知识库） |
-| `/settings` | PlaceholderPage | 占位（设置） |
+| `/industry-packs` | IndustryPacksPage | 行业管理（含 SOP 关联） |
+| `/sop` | SopListPage | SOP 列表 |
+| `/sop/new` | SopEditPage | 新建 SOP |
+| `/sop/:id` | SopDetailPage | SOP 详情（Markdown 渲染） |
+| `/sop/:id/edit` | SopEditPage | 编辑 SOP |
+| `/settings` | SettingsLayout | 设置（模板管理入口） |
+| `/settings/templates` | TemplateManagerPage | 模板管理（17 模板列表） |
+| `/settings/templates/:id/edit` | TemplateEditorPage | 可视化编辑模板 IR |
+| `/settings/templates/:id/replace` | TemplateReplacePage | docx 替换模板 |
 
 ---
 
@@ -289,7 +321,22 @@ IndustryPack (industryPacks/)
 ├── id, name, description
 ├── painPoints, risks, aiEntryPoints
 ├── stageEnrichments[7]           ← 每阶段增强（notes/tasks/risks/archHints）
-└── materials: PackMaterial[]    ← 行业参考资料
+├── materials: PackMaterial[]    ← 行业参考资料
+└── sopIds?: string[]            ← v1.1.0：关联 SOP（仅自定义包可写，内置 13 包只读）
+
+UserTemplate (storage: userTemplates)        ← v1.1.0：用户模板覆盖（绝不动内置 TEMPLATES）
+├── templateId, name, format (docx/xlsx/pptx)
+├── stages: number[]              ← 适用阶段
+├── ir: TemplateIR                ← 用户版 IR（替换内置 fallbackIr）
+└── origin: 'replace' | 'edit'   ← 来源；createdAt / updatedAt
+
+SopDoc (storage: sopDocs)                    ← v1.1.0：标准作业程序
+├── id, title, content(Markdown), categoryId
+├── tags: string[], status: 'draft'|'review'|'published'
+├── favorite: boolean
+├── industryIds: string[]        ← 双向关联（与 IndustryPack.sopIds / sopLinks 边表同步）
+├── source: 'seed'|'import'|'manual'
+└── version: number, createdAt / updatedAt
 ```
 
 ---
@@ -335,10 +382,10 @@ IndustryPack (industryPacks/)
 
 | 功能 | 优先级 | 当前状态 | 备注 |
 |------|--------|---------|------|
-| 知识库页面 | P1 | PlaceholderPage 占位 | 四层知识沉淀(T05) |
-| 导入功能 | P1 | PlaceholderPage 占位 | 已在向导内集成基础能力 |
-| 设置页面 | P2 | PlaceholderPage 占位 | AI模式/存储路径等 |
+| 知识库 → SOP 模块 | P1 | **v1.1.0 已实现** | Markdown SOP + 种子 7 条 + 分类/收藏/导入 + 与行业包双向关联 |
+| 导入功能（独立路由） | P1 | **v1.1.0 已移除** | 导入能力保留在新建向导(ImportDropzone) 与 SOP 导入对话框 |
+| 设置 → 模板管理 | P2 | **v1.1.0 已实现** | 可视化编辑 / docx 替换（契约校验）/ 单模板与一键还原 |
 | Electron 打包 | P1 | 未开始 | 需 electron-builder 配置 |
 | LLM 真实接入 | P0 | 引擎已就绪/接口已定义 | CloudAIProvider + LocalOllamaProvider |
 | 跨阶段联动"修改"闭环 | P2 | MVP(跳转详情页) | 需补充自动预填建议内容 |
-| 单元测试覆盖扩充 | P1 | 17 用例 baseline | 核心模块需补充 |
+| 单元测试覆盖扩充 | P1 | 17 用例 baseline | v1.1.0 契约校验/解析逻辑待测（由 QA 负责） |

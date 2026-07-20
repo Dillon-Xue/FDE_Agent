@@ -105,3 +105,51 @@ export function computeCompletion(sections: SectionNode[]): { completion: number
   const completion = total === 0 ? 1 : filled / total;
   return { completion, redFieldCount };
 }
+
+// ============================================================================
+// 用户自定义模板覆盖 + 模板替换契约（v1.1.0 新增，模板管理模块）
+// 非破坏硬约束：内置 17 模板（src/data/templates.ts）永不修改；
+// 自定义覆盖仅写 userTemplates 表，与内置 TEMPLATES 解耦。
+// ============================================================================
+
+/** 用户自定义模板覆盖（仅写 userTemplates 表，绝不动内置 TEMPLATES）。 */
+export interface UserTemplate {
+  /** 与内置模板一一对应（tpl-01 ~ tpl-17）。 */
+  templateId: string;
+  /** 模板名称（同内置，便于展示）。 */
+  name: string;
+  /** 格式。 */
+  format: DocFormat;
+  /** 关联阶段。 */
+  stages: number[];
+  /** 用户版 IR（替换内置 fallbackIr 用于生成文档）。 */
+  ir: TemplateIR;
+  /** 覆盖来源：replace=docx 替换 / edit=可视化编辑。 */
+  origin: 'replace' | 'edit';
+  /** 创建时间（ISO）。 */
+  createdAt: string;
+  /** 更新时间（ISO）。 */
+  updatedAt: string;
+}
+
+/** 契约校验问题项。 */
+export interface ContractIssue {
+  /** error=阻断（reject）/ warn=告警（仍可导入）。 */
+  level: 'error' | 'warn';
+  /** 校验项代号（CONTRACT_FORMAT / SIZE / FONT_EMBED / FONT_WARN / STRUCTURE / ANCHOR）。 */
+  code: string;
+  /** 问题描述。 */
+  message: string;
+  /** 修复建议。 */
+  suggestion?: string;
+}
+
+/** 模板替换契约校验结果。 */
+export interface ContractResult {
+  /** 是否通过（无 error 级问题）。 */
+  ok: boolean;
+  /** 全部不满足项（含 warn）。 */
+  issues: ContractIssue[];
+  /** 校验通过且解析成功时的 IR（已做 {{}}→【】 转换）；否则为空。 */
+  ir?: TemplateIR;
+}

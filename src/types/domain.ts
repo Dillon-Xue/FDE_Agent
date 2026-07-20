@@ -316,6 +316,12 @@ export interface IndustryPack {
   description?: string;
   /** 行业资料列表（内置/自定义包均可在 UI 中追加，运行时由存储层注入）。 */
   materials?: PackMaterial[];
+  /**
+   * 关联 SOP 文档 id 列表（v1.1.0 新增）。
+   * 本期仅作用于自定义行业包（可写）；内置 13 包只读，关联展示留 P2。
+   * 与 sopLinks 边表双向同步：任一端编辑都会更新本字段。
+   */
+  sopIds?: string[];
 }
 
 /** 需求版本快照（PRD §十）。 */

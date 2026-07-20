@@ -99,6 +99,56 @@ CREATE TABLE IF NOT EXISTS embeddings (
   vector_json   TEXT NOT NULL
 );
 
+-- v1.1.0：用户自定义模板覆盖（绝不动内置 17 模板）
+CREATE TABLE IF NOT EXISTS user_templates (
+  template_id TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  format      TEXT NOT NULL,
+  stages_json TEXT NOT NULL,        -- number[]
+  ir_json     TEXT NOT NULL,        -- TemplateIR JSON
+  origin      TEXT NOT NULL,        -- 'replace' | 'edit'
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+-- v1.1.0：SOP 模块
+CREATE TABLE IF NOT EXISTS sop_docs (
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL,
+  category_id TEXT,
+  content     TEXT NOT NULL,
+  tags_json   TEXT NOT NULL,        -- string[]
+  status      TEXT NOT NULL,
+  favorite    INTEGER NOT NULL DEFAULT 0,
+  industry_ids_json TEXT NOT NULL, -- string[]
+  source      TEXT NOT NULL,        -- 'seed' | 'user' | 'import'
+  version     INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sop_categories (
+  id        TEXT PRIMARY KEY,
+  name      TEXT NOT NULL,
+  parent_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sop_links (
+  id          TEXT PRIMARY KEY,
+  sop_id      TEXT NOT NULL,
+  industry_id TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sop_versions (
+  id          TEXT PRIMARY KEY,
+  sop_id      TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  version     INTEGER NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
 -- 索引
 CREATE INDEX IF NOT EXISTS idx_projects_industry ON projects(industry_id);
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
@@ -106,3 +156,9 @@ CREATE INDEX IF NOT EXISTS idx_docs_project ON docs(project_id);
 CREATE INDEX IF NOT EXISTS idx_versions_project ON requirement_versions(project_id);
 CREATE INDEX IF NOT EXISTS idx_attachments_project ON attachments(project_id);
 CREATE INDEX IF NOT EXISTS idx_embeddings_project ON embeddings(project_id);
+CREATE INDEX IF NOT EXISTS idx_user_templates_id ON user_templates(template_id);
+CREATE INDEX IF NOT EXISTS idx_sop_docs_status ON sop_docs(status);
+CREATE INDEX IF NOT EXISTS idx_sop_docs_favorite ON sop_docs(favorite);
+CREATE INDEX IF NOT EXISTS idx_sop_links_sop ON sop_links(sop_id);
+CREATE INDEX IF NOT EXISTS idx_sop_links_industry ON sop_links(industry_id);
+CREATE INDEX IF NOT EXISTS idx_sop_versions_sop ON sop_versions(sop_id);

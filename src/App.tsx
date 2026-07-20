@@ -1,9 +1,9 @@
 // ============================================================================
-// FDE Agent v2 —— 全局壳 + 路由（T01 / T03）
+// FDE Agent v2 —— 全局壳 + 路由（T01 / T03 / T04 / T05）
 // 路由：/dashboard · /projects/new · /projects/:id · /projects/:id/stage/:n
 //       · /projects/:id/doc/:docId · /projects/:id/versions
-//       · 占位：/industry-packs · /import · /knowledge · /settings
-// 渲染进程只依赖 React + 本地存储；Electron 主进程桥接在 T05。
+//       · /industry-packs · /settings（模板管理）· /sop（SOP 模块）
+// 删除了 /import 注册与导航「导入」项（向导内 ImportDropzone 保留）。
 // ============================================================================
 
 import React, { useEffect } from 'react';
@@ -17,6 +17,8 @@ import {
 import { Routes, Route, Navigate, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useProjectStore } from './store/useProjectStore';
 import { useIndustryStore } from './store/useIndustryStore';
+import { useSopStore } from './store/useSopStore';
+import { useTemplateStore } from './store/useTemplateStore';
 import { routes, NAV_ITEMS } from './routes';
 import { DashboardPage } from './pages/DashboardPage';
 import { NewProjectWizard } from './pages/NewProjectWizard/Wizard';
@@ -26,6 +28,13 @@ import { CommonContentPage } from './pages/CommonContentPage';
 import { DocEditorPage } from './pages/DocEditorPage';
 import { RequirementVersionsPage } from './pages/RequirementVersionsPage';
 import { IndustryPacksPage } from './pages/IndustryPacksPage';
+import { SettingsLayout } from './pages/Settings/SettingsLayout';
+import { TemplateManagerPage } from './pages/Settings/TemplateManagerPage';
+import { TemplateEditorPage } from './pages/Settings/TemplateEditorPage';
+import { TemplateReplacePage } from './pages/Settings/TemplateReplacePage';
+import { SopListPage } from './pages/Sop/SopListPage';
+import { SopDetailPage } from './pages/Sop/SopDetailPage';
+import { SopEditPage } from './pages/Sop/SopEditPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { AiModeChip } from './components/common';
 import type { AiMode } from './types';
@@ -54,7 +63,7 @@ function Rail() {
       {NAV_ITEMS.map((it) => {
         const active = it.enabled && location.pathname.startsWith(it.to);
         return (
-          <Tooltip title={it.enabled ? it.label : `${it.label}（后续迭代）`} placement="right" key={it.key}>
+          <Tooltip key={it.key} title={it.enabled ? it.label : `${it.label}（后续迭代）`} placement="right">
             <Box
               onClick={() => {
                 if (it.enabled) navigate(it.to);
@@ -106,7 +115,7 @@ function TopBar() {
         </Typography>
         <Box sx={{ flex: 1 }} />
         <Typography variant="body2" sx={{ color: '#94A3B8', fontSize: 13, mr: 1 }}>
-          v2.0.0
+          v1.1.0
         </Typography>
         {project && <AiModeChip mode={mode} />}
       </Toolbar>
@@ -127,8 +136,11 @@ function Layout() {
         }
       });
     }
-    // 加载自定义行业包与行业资料缓存。
+    // 加载自定义行业包与资料缓存。
     useIndustryStore.getState().hydrate();
+    // v1.1.0：加载 SOP 与用户模板覆盖缓存。
+    useSopStore.getState().hydrate();
+    useTemplateStore.getState().hydrate();
   }, []);
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', background: '#F8FAFC' }}>
@@ -165,37 +177,22 @@ export function App() {
           path="/projects/:id/versions"
           element={<RequirementVersionsPage />}
         />
-        <Route
-          path={routes.industryPacks}
-          element={<IndustryPacksPage />}
-        />
-        <Route
-          path={routes.import}
-          element={
-            <PlaceholderPage
-              title="导入"
-              note="文件导入解析（docx / PDF / 图片）已在「新建项目」向导内集成；独立导入页将在后续迭代开放。"
-            />
-          }
-        />
-        <Route
-          path={routes.knowledge}
-          element={
-            <PlaceholderPage
-              title="知识库"
-              note="行业 / 个人习惯 / SOP 优化 / 模板 四层知识沉淀将在 T05 实现。"
-            />
-          }
-        />
-        <Route
-          path={routes.settings}
-          element={
-            <PlaceholderPage
-              title="设置"
-              note="AI 模式、敏感行业映射、存储路径等设置将在 T05 实现。"
-            />
-          }
-        />
+        <Route path={routes.industryPacks} element={<IndustryPacksPage />} />
+
+        {/* v1.1.0：SOP 模块 */}
+        <Route path={routes.sop} element={<SopListPage />} />
+        <Route path={routes.sopNew} element={<SopEditPage />} />
+        <Route path="/sop/:id/edit" element={<SopEditPage />} />
+        <Route path="/sop/:id" element={<SopDetailPage />} />
+
+        {/* v1.1.0：设置（模板管理） */}
+        <Route path={routes.settings} element={<SettingsLayout />}>
+          <Route index element={<Navigate to={routes.settingsTemplates} replace />} />
+          <Route path="templates" element={<TemplateManagerPage />} />
+          <Route path="templates/:id/edit" element={<TemplateEditorPage />} />
+          <Route path="templates/:id/replace" element={<TemplateReplacePage />} />
+        </Route>
+
         <Route path="*" element={<Navigate to={routes.dashboard} replace />} />
       </Route>
     </Routes>

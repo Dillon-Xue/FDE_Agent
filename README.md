@@ -1,6 +1,6 @@
 # FDE Agent
 
-本地优先的 SOP 驱动项目交付工作台（Web 原型）。当前发布 tag：**v1.0.0**（应用内部版本 v2.0.0）。
+本地优先的 SOP 驱动项目交付工作台（Web 原型）。当前发布 tag：**v1.1.0**（应用内部版本 v1.1.0）。
 
 FDE Agent 面向咨询 / 交付团队，把沉淀的 SOP 模板与行业经验，结合具体项目资料，生成可执行的阶段计划与各阶段文档，并在阶段推进时做跨阶段联动核对，帮助团队少走弯路、对齐标准动作。本地优先存储（IndexedDB），可离线使用，未来通过 Electron 打包为桌面应用。
 
@@ -13,8 +13,10 @@ FDE Agent 面向咨询 / 交付团队，把沉淀的 SOP 模板与行业经验�
 - **文档编辑器**：基于模板 IR 递归渲染标题 / 表格 / 占位符，未填字段红字标记；共享模板按锚点裁剪到对应子章节（anchorId）。
 - **跨阶段联动核对**：阶段输出确认后，扫描后续阶段的输入依赖，弹窗列出受影响文档，支持逐条修改 / 跳过。
 - **LLM 辅助生成（接口就绪）**：结合项目资料 + 行业包，由 LLM 填充模板内容；已定义 CloudAIProvider 与 LocalOllamaProvider，可切换云端 / 本地模型。
-- **导入 / 导出**：支持文档导出 docx / JSON / zip；新建向导内集成资料拖拽上传。
-- **本地优先**：项目 / 文档 / 行业包持久化于 IndexedDB（Dexie），无需后端。
+- **模板管理（v1.1.0）**：设置页可对 17 个内置模板做「可视化编辑」或「docx 替换」；覆盖仅写入 `userTemplates` 表，内置模板永不修改；替换经契约校验（格式 / 体积≤10MB / 嵌入字体 / 结构 / 必需锚点）。支持单模板或一键还原。
+- **SOP 模块（v1.1.0）**：独立的「SOP」页管理标准作业程序（Markdown），含种子 7 条、分类、收藏、导入（docx / .md）、与行业包双向关联（仅自定义行业包可写）。
+- **导入 / 导出**：支持文档导出 docx / JSON / zip；新建向导内集成资料拖拽上传（独立 `/import` 路由已移除，导入能力保留在向导与 SOP 导入对话框）。
+- **本地优先**：项目 / 文档 / 行业包 / 用户模板 / SOP 持久化于 IndexedDB（Dexie），无需后端。
 
 ## 二、技术栈
 
@@ -148,8 +150,15 @@ prototype/
 | `/projects/:id/doc/:docId` | DocEditorPage | 文档编辑器 |
 | `/projects/:id/common` | CommonContentPage | 公共内容管理 |
 | `/projects/:id/versions` | RequirementVersionsPage | 需求版本管理 |
-| `/industry-packs` | IndustryPacksPage | 行业管理 |
-| `/import` `/knowledge` `/settings` | PlaceholderPage | 占位（待实现） |
+| `/industry-packs` | IndustryPacksPage | 行业管理（含 SOP 关联） |
+| `/sop` | SopListPage | SOP 列表 |
+| `/sop/new` | SopEditPage | 新建 SOP |
+| `/sop/:id` | SopDetailPage | SOP 详情（Markdown 渲染） |
+| `/sop/:id/edit` | SopEditPage | 编辑 SOP |
+| `/settings` | SettingsLayout | 设置（模板管理入口） |
+| `/settings/templates` | TemplateManagerPage | 模板管理（17 模板列表） |
+| `/settings/templates/:id/edit` | TemplateEditorPage | 可视化编辑模板 IR |
+| `/settings/templates/:id/replace` | TemplateReplacePage | docx 替换模板 |
 
 ## 七、17 个 SOP 模板总览
 
@@ -199,13 +208,15 @@ npm run test     # 单元测试（vitest，17 用例基线）
 
 | 功能 | 状态 |
 |------|------|
-| 知识库 / 导入 / 设置页面 | PlaceholderPage 占位 |
+| 知识库 → SOP 模块 | v1.1.0 已实现（Markdown SOP + 双向关联） |
+| 设置 → 模板管理 | v1.1.0 已实现（可视化编辑 / docx 替换 / 还原） |
+| 独立 `/import` 路由 | v1.1.0 已移除（导入能力保留在向导与 SOP 导入对话框） |
 | Electron 桌面打包 | 未开始 |
 | LLM 真实接入 | 引擎与接口就绪（Cloud / LocalOllama） |
 | 跨阶段联动「修改」闭环 | MVP（跳转详情页，待补自动预填） |
-| 单元测试覆盖扩充 | 17 用例 baseline |
+| 单元测试覆盖扩充 | 17 用例 baseline；v1.1.0 新增契约校验 / 解析逻辑待测 |
 
 ## 十一、版本与许可证
 
-- 当前发布 tag：**v1.0.0**（应用内部版本号 2.0.0，两者暂不一致，后续对齐）。
+- 当前发布 tag：**v1.1.0**（应用内部版本号 1.1.0）。
 - 许可证：内部项目，仅供团队使用。

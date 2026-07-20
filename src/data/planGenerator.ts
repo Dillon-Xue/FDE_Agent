@@ -25,6 +25,7 @@ import { getIndustryPack, AUTO_SENSITIVE } from './industryPacks';
 import { buildDefaultCommon } from './commonContent';
 import { TEMPLATES, templateIdForOutput, templateIdForInput, anchorIdForName } from './templates';
 import { DocEngine, type FillContext } from '../services/doc/DocEngine';
+import { getEffectiveIr } from '../services/template/templateResolver';
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -433,6 +434,8 @@ export async function buildStageDoc(
   const pack = getIndustryPack(project.industryId);
   const tpl = TEMPLATES.find((t) => t.templateId === templateId);
   if (!tpl) throw new Error(`未知模板：${templateId}`);
+  // v1.1.0：优先用用户版 IR（userTemplates），否则回退内置 fallbackIr。
+  const ir = await getEffectiveIr(templateId);
   const ctx: FillContext = {
     projectId: project.projectId,
     overview: project.overview,
@@ -443,7 +446,7 @@ export async function buildStageDoc(
     attachments,
     ragContext: attachments.map((a) => a.originalName).join('；'),
   };
-  const doc = await DocEngine.fillTemplate(tpl.fallbackIr, ctx);
+  const doc = await DocEngine.fillTemplate(ir, ctx);
   // 共享模板（如 tpl-01）被多个输入/输出项引用时，以 IO 项名称作为文档标题，
   // 避免所有项都显示「项目启动计划书」而难以区分。
   if (ioName) doc.templateName = ioName;

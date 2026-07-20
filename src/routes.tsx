@@ -1,6 +1,7 @@
 // ============================================================================
 // 路由表（T01）—— 全路由路径 + 导航项（interaction-spec §一）
 // 集中管理路径与导航，避免各页面硬编码重复字符串。
+// v1.1.0：启用 /settings（模板管理）；/knowledge → /sop（SOP 模块）；移除 /import。
 // ============================================================================
 
 import React from 'react';
@@ -8,7 +9,6 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import AddIcon from '@mui/icons-material/Add';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import CategoryIcon from '@mui/icons-material/Category';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
 import SettingsIcon from '@mui/icons-material/Settings';
 
 /** 全应用路径构造器。 */
@@ -21,9 +21,14 @@ export const routes = {
   versions: (id: string): string => `/projects/${id}/versions`,
   common: (id: string): string => `/projects/${id}/common`,
   industryPacks: '/industry-packs',
-  import: '/import',
-  knowledge: '/knowledge',
+  sop: '/sop',
+  sopNew: '/sop/new',
+  sopDetail: (id: string): string => `/sop/${id}`,
+  sopEdit: (id: string): string => `/sop/${id}/edit`,
   settings: '/settings',
+  settingsTemplates: '/settings/templates',
+  settingsTemplateEdit: (id: string): string => `/settings/templates/${id}/edit`,
+  settingsTemplateReplace: (id: string): string => `/settings/templates/${id}/replace`,
 };
 
 /** 左侧导航项。 */
@@ -39,8 +44,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', label: '工作台', to: routes.dashboard, enabled: true, icon: <DashboardIcon /> },
   { key: 'new', label: '新建项目', to: routes.newProject, enabled: true, icon: <AddIcon /> },
-  { key: 'knowledge', label: '知识库', to: routes.knowledge, enabled: false, icon: <LibraryBooksIcon /> },
+  { key: 'sop', label: 'SOP', to: routes.sop, enabled: true, icon: <LibraryBooksIcon /> },
   { key: 'industry', label: '行业', to: routes.industryPacks, enabled: true, icon: <CategoryIcon /> },
-  { key: 'import', label: '导入', to: routes.import, enabled: false, icon: <UploadFileIcon /> },
-  { key: 'settings', label: '设置', to: routes.settings, enabled: false, icon: <SettingsIcon /> },
+  { key: 'settings', label: '设置', to: routes.settings, enabled: true, icon: <SettingsIcon /> },
 ];
