@@ -5,7 +5,7 @@
 // 内置包与自定义包共存，运行时由内存缓存 + 存储层合并，UI 通过 useIndustryStore 触发刷新。
 // ============================================================================
 
-import type { IndustryId, IndustryPack, PackMaterial } from '../../types';
+import type { IndustryId, IndustryPack, PackMaterial, IndustryAssocOverride } from '../../types';
 import { storage } from '../../services/storage';
 import { MEDICAL } from './medical';
 import { FINANCE } from './finance';
@@ -48,6 +48,12 @@ export const AUTO_SENSITIVE: IndustryId[] = ['medical', 'finance'];
 let CUSTOM_PACKS: IndustryPack[] = [];
 /** 按行业 id 分组的资料（含内置包追加的资料）。 */
 let MATERIALS: Record<string, PackMaterial[]> = {};
+/**
+ * 内置包三外键关联覆盖（v1.2.0，模块 E）。
+ * 内置包为只读聚合，其关联修改持久化于此（并落 industry_overrides 表）。
+ * 读取时由 getIndustryPack 合并到内置包上，使内置包「可写」（决策 #7）。
+ */
+let OVERRIDES: Record<IndustryId, IndustryAssocOverride> = {};
 
 const BUILTIN_IDS = new Set(INDUSTRY_PACKS.map((p) => p.industryId));
 
@@ -55,9 +61,10 @@ function isBuiltin(id: IndustryId): boolean {
   return BUILTIN_IDS.has(id);
 }
 
-/** 从存储层加载自定义包与全部资料到内存缓存（应用启动时调用一次）。 */
+/** 从存储层加载自定义包、关联覆盖与全部资料到内存缓存（应用启动时调用一次）。 */
 export async function hydrateIndustryCache(): Promise<void> {
   CUSTOM_PACKS = await storage.listCustomPacks();
+  OVERRIDES = await storage.listIndustryOverrides();
   const all = await loadAllMaterials();
   MATERIALS = regroupMaterials(all);
 }
@@ -95,15 +102,22 @@ function withMaterials(pack: IndustryPack): IndustryPack {
 
 export function getIndustryPack(id: IndustryId): IndustryPack {
   const builtin = INDUSTRY_PACKS.find((p) => p.industryId === id);
-  if (builtin) return withMaterials(builtin);
+  if (builtin) {
+    // 合并内置包关联覆盖（决策 #7：内置包通过覆盖实现可写）
+    const o = OVERRIDES[id];
+    return withMaterials(o ? { ...builtin, ...o } : builtin);
+  }
   const custom = CUSTOM_PACKS.find((p) => p.industryId === id);
   if (custom) return withMaterials(custom);
   return withMaterials(GENERAL);
 }
 
-/** 列出全部行业包（内置在前，自定义在后），均已注入 materials。 */
+/** 列出全部行业包（内置在前，自定义在后），均已注入 materials 与关联覆盖合并。 */
 export function listIndustryPacks(): IndustryPack[] {
-  return [...INDUSTRY_PACKS, ...CUSTOM_PACKS].map(withMaterials);
+  return [...INDUSTRY_PACKS, ...CUSTOM_PACKS].map((p) => {
+    const o = OVERRIDES[p.industryId];
+    return withMaterials(o ? { ...p, ...o } : p);
+  });
 }
 
 /** 列出自定义行业包。 */
@@ -227,25 +241,35 @@ export async function deletePackMaterial(id: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// v1.1.0：行业包 ↔ SOP 关联（仅自定义行业包可写；内置 13 包只读，关联展示留 P2）
+// v1.2.0：行业关联（模块 E）
+// 行业 → SOP / 模板集 / AI 模型 为 1:1 单数外键（宽容模式）。
+// 内置包与自定义包均可写：内置包写 industry_overrides 覆盖，自定义包写 customPacks。
+// 所有三外键的读写统一经 services/industryAssocService（单写者双写）。
 // ---------------------------------------------------------------------------
 
-/** 取某行业包关联的 SOP id 列表（内置包返回空数组）。 */
+/** 取某行业包关联的 SOP id（1:1，返回数组以兼容旧调用方；无关联返回空数组）。 */
 export function getIndustrySopIds(industryId: IndustryId): string[] {
   const pack = getIndustryPack(industryId);
-  return pack?.sopIds ?? [];
+  return pack?.sopId ? [pack.sopId] : [];
 }
 
 /**
- * 写入某行业包的 SOP 关联列表（双向关联的行业侧）。
- * 仅自定义包生效；内置 13 包只读，写入被忽略（关联展示留 P2）。
+ * 低层写方：写出某行业的三外键关联覆盖（唯一落库点）。
+ * 内置包写 industry_overrides 表（并更新内存 OVERRIDES）；
+ * 自定义包写 customPacks 表（并更新内存 CUSTOM_PACKS）。
+ * 不在此维护反向实体 industryIds（由 industryAssocService 双写）。
  */
-export async function setIndustrySopIds(industryId: IndustryId, sopIds: string[]): Promise<void> {
+export async function writeIndustryAssoc(industryId: IndustryId, assoc: IndustryAssocOverride): Promise<void> {
   const builtin = INDUSTRY_PACKS.find((p) => p.industryId === industryId);
-  if (builtin) return; // 内置包只读
-  const pack = CUSTOM_PACKS.find((p) => p.industryId === industryId);
-  if (!pack) return;
-  const next: IndustryPack = { ...pack, sopIds: [...sopIds] };
+  if (builtin) {
+    const next: IndustryAssocOverride = { ...(OVERRIDES[industryId] ?? {}), ...assoc };
+    OVERRIDES[industryId] = next;
+    await storage.saveIndustryOverride(industryId, next);
+    return;
+  }
+  const idx = CUSTOM_PACKS.findIndex((p) => p.industryId === industryId);
+  if (idx < 0) return;
+  const next: IndustryPack = { ...CUSTOM_PACKS[idx], ...assoc };
   await storage.saveCustomPack(next);
-  CUSTOM_PACKS = CUSTOM_PACKS.map((p) => (p.industryId === industryId ? next : p));
+  CUSTOM_PACKS = CUSTOM_PACKS.map((p, i) => (i === idx ? next : p));
 }

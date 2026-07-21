@@ -1,60 +1,86 @@
+%% (a) 创建项目：按行业关联配置生成计划 + 文档
 sequenceDiagram
-  actor User
-  participant UI as PackMaterialPanel
-  participant Reg as PackRegistry
-  participant Store as StorageService(Dexie)
-  participant Refine as refineMaterial
-  participant AI as aiManager
+    actor User
+    participant Wizard as 新建项目向导
+    participant PG as planGenerator
+    participant IP as industryPacks
+    participant DOC as DocEngine
+    participant Store as useProjectStore
+    participant DB as StorageService
 
-  Note over User,UI: ① 追加素材（行业包=可不断追加的知识文档）
-  User->>UI: 粘贴/上传素材
-  UI->>Store: savePackMaterial(material)
-  UI->>Refine: refineMaterial(packId, materialId, mode)
+    User->>Wizard: 选行业 + 填概述 → 生成
+    Wizard->>PG: createProjectFromInput(input)
+    PG->>IP: getIndustryPack(industryId)
+    IP-->>PG: pack(含 modelId/sopId/templateSetId)
+    PG->>PG: 快照 boundModelId/boundSopId/boundTemplateSetId
+    PG->>PG: extractSopMethodology(pack.sopId) → 注入 7 阶段卡
+    PG-->>Wizard: Project(含 stages)
+    Wizard->>DOC: generateProjectDocs(project, attachments, templateIds?)
+    DOC->>IP: 取 industry.templateSetId.templateIds(缺省全量17)
+    loop 每个 templateId
+        DOC->>DOC: fillTemplate(IR, ctx)
+    end
+    DOC-->>Wizard: GeneratedDoc[]
+    Wizard->>Store: addProject(project, docs)
+    Store->>DB: saveProject / saveDoc
+    Wizard->>User: 跳转项目详情
 
-  alt 在线可用(forced-local / local / cloud)
-    Refine->>AI: chat(mode, buildRefinePrompt(material, baseline))
-    AI-->>Refine: 结构化候选条目 JSON
-  else 离线 / AI 不可用(AIUnavailableError)
-    Refine->>Refine: ruleExtract(关键词抽取)
-  end
-
-  Refine->>Store: savePackLearning(suggested...)
-  Refine-->>UI: PackLearning[] (suggested)
-
-  Note over User,UI: ② 用户确认 → 精炼进行业包内容（向前兼容）
-  UI->>User: 展示建议条目
-  User->>UI: 接受 / 拒绝
-  UI->>Store: acceptLearning(id) / rejectLearning(id)
-  Store->>Reg: invalidate(packId)
-  Reg->>Reg: 重合并 accepted → resolved pack
-  Note over Reg: 下次 getIndustryPack / generatePlan 返回精炼后内容
-
----
-
+%% (b) 行业关联修改 → 项目变更横幅 → 按新配置重新生成
 sequenceDiagram
-  actor User
-  participant Dlg as ProjectDetailPage(Chip)
-  participant TIO as TemplateIO
-  participant Exp as Exporter
-  participant Ren as DocRenderer
-  participant Store as StorageService
-  participant Doc as DocEditor
+    actor Admin
+    participant Editor as IndustryAssocEditor
+    participant Svc as industryAssocService
+    participant IP as industryPacks
+    participant DB as StorageService
+    participant Detail as ProjectDetailPage
+    participant Regen as projectRegenService
 
-  Note over User,Doc: 在线填写（复用现有 DocEditorPage 新页面）
-  User->>Dlg: 点击文档 Chip
-  Dlg->>Doc: 打开 DocEditorPage(路由 /doc/:docId)
-  User->>Doc: 填写字段（红字提示）
-  User->>Doc: 点击「提交（本地）」
-  Doc->>Store: saveDoc(doc)  [IndexedDB]
+    Admin->>Editor: 改 medical.sopId / templateSetId
+    Editor->>Svc: setAssoc('medical', {sopId, templateSetId})
+    Svc->>IP: 写 override/customPack(3 FK)
+    Svc->>DB: saveIndustryOverride / saveCustomPack
+    Svc->>Svc: 双写 SopDoc.industryIds / TemplateSet.industryIds
+    Svc-->>Editor: 成功 → 刷新相关 store
 
-  Note over User,Exp: 模板下载（空白，不带项目数据）
-  User->>TIO: 点击「下载模板（空白）」
-  TIO->>Exp: exportBlankTemplate(templateId)
-  Exp->>Ren: renderToDocx(blankIR from fallbackIr)
-  Ren-->>Exp: Blob(docx)
-  Exp-->>User: saveAs(模板_名称_空白模板.docx)
+    Note over Detail: 已有 proj-med-001 的 bound* ≠ 当前行业配置
+    Detail->>Svc: diffWithBound(project)
+    Svc-->>Detail: changed=true, fields=[sop, templateSet]
+    Detail-->>Admin: 顶部显示 ChangeBanner(变更横幅)
 
-  Note over User,Exp: 入口2（可选）：ProjectDetailPage Chip 旁下载图标
-  User->>Dlg: 点击 Chip 下载图标
-  Dlg->>Exp: exportBlankTemplate(templateId)
-  Exp-->>User: saveAs(空白模板.docx)
+    Admin->>Detail: 点击「按新配置重新生成」
+    Detail->>Regen: regenerateWithConfig(project, newConfig)
+    Regen->>DB: saveVersion(归档当前文档 → docsSnapshot)
+    Regen->>Svc: 取新 sopId/templateSetId
+    Regen->>PG: generatePlan(注入新 SOP 方法论)
+    Regen->>DOC: generateProjectDocs(新 templateSet.templateIds)
+    Regen->>Regen: 按 docId+sectionId 合并用户已填字段
+    Regen->>Store: updateProject(更新 bound* 为新配置)
+    Regen-->>Detail: 刷新完成
+
+%% (c) 归档 → 文档快照 → 一键导出 zip
+sequenceDiagram
+    actor User
+    participant Ver as RequirementVersionsPage
+    participant Store as useProjectStore
+    participant DB as StorageService
+    participant Exp as Exporter
+    participant DR as DocRenderer
+    participant Zip as JSZip
+
+    User->>Ver: 保存当前快照
+    Ver->>Store: loadDocs(projectId)
+    Store->>DB: listDocs
+    DB-->>Ver: GeneratedDoc[]
+    Ver->>Ver: 映射为 ArchivedDoc[](docsSnapshot)
+    Ver->>DB: saveVersion({docsSnapshot, linkedDocs})
+    Ver-->>User: 版本已存
+
+    User->>Ver: 展开版本 → 导出全部(zip)
+    Ver->>Exp: exportVersionDocs(version, archivedDocs)
+    loop 每个 archivedDoc
+        Exp->>DR: renderToDocx(重建 GeneratedDoc)
+        DR-->>Exp: Blob(docx)
+        Exp->>Zip: zip.file(name, blob)
+    end
+    Exp->>Zip: generateAsync(blob)
+    Exp->>User: saveAs(zip) 浏览器下载

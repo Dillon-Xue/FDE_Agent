@@ -1,28 +1,39 @@
 // ============================================================================
-// SopListPage —— SOP 列表（v1.1.0，SOP 模块）
+// SopListPage —— SOP 列表（v1.2.0，SOP 模块）
 // 搜索 / 分类筛选 / 收藏置顶；新建 / 导入入口；点击进入详情。
+// 列表化：每个完整 SOP 文档占一行（MUI Table），列：
+//   标题 | 摘要 | 关联行业 Chip(s) | 操作（收藏 / 查看 / 编辑）。
+// 不渲染任何「来源(seed/import/user)」标签。
 // ============================================================================
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Typography,
   Paper,
-  Grid,
   TextField,
   InputAdornment,
   Button,
   Chip,
   Stack,
+  Alert,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import ClearIcon from '@mui/icons-material/ClearAll';
 import { routes } from '../../routes';
 import { useSopStore } from '../../store/useSopStore';
 import { SopListItem } from '../../components/sop/SopListItem';
 import { SopImportDialog } from '../../components/sop/SopImportDialog';
+import { useIndustryFilter } from '../../hooks/useIndustryFilter';
+import { INDUSTRY_LABELS } from '../../data/industryPacks';
 
 /** SOP 列表页。 */
 export function SopListPage() {
@@ -31,6 +42,8 @@ export function SopListPage() {
   const categories = useSopStore((s) => s.categories);
   const hydrate = useSopStore((s) => s.hydrate);
   const toggleFavorite = useSopStore((s) => s.toggleFavorite);
+  const industryFilter = useIndustryFilter();
+  const [, setSearchParams] = useSearchParams();
 
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState<string>('all');
@@ -43,6 +56,7 @@ export function SopListPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sops.filter((s) => {
+      if (industryFilter && !s.industryIds.includes(industryFilter)) return false;
       if (cat !== 'all' && s.categoryId !== cat) return false;
       if (q) {
         const hit =
@@ -53,7 +67,15 @@ export function SopListPage() {
       }
       return true;
     });
-  }, [sops, search, cat]);
+  }, [sops, search, cat, industryFilter]);
+
+  const clearIndustryFilter = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('industry');
+      return next;
+    });
+  };
 
   return (
     <Box>
@@ -68,6 +90,20 @@ export function SopListPage() {
           新建 SOP
         </Button>
       </Box>
+
+      {industryFilter && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" startIcon={<ClearIcon />} onClick={clearIndustryFilter}>
+              清除过滤
+            </Button>
+          }
+        >
+          已按行业「{INDUSTRY_LABELS[industryFilter] ?? industryFilter}」过滤（仅展示其关联的 SOP）
+        </Alert>
+      )}
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
         <TextField
@@ -99,13 +135,27 @@ export function SopListPage() {
           </Typography>
         </Paper>
       ) : (
-        <Grid container spacing={2}>
-          {filtered.map((s) => (
-            <Grid item xs={12} sm={6} md={4} key={s.id}>
-              <SopListItem sop={s} onOpen={(id) => navigate(routes.sopDetail(id))} onToggleFavorite={toggleFavorite} />
-            </Grid>
-          ))}
-        </Grid>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell><strong>标题</strong></TableCell>
+              <TableCell><strong>摘要</strong></TableCell>
+              <TableCell><strong>关联行业</strong></TableCell>
+              <TableCell><strong>操作</strong></TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {filtered.map((s) => (
+              <SopListItem
+                key={s.id}
+                sop={s}
+                onOpen={(id) => navigate(routes.sopDetail(id))}
+                onEdit={(id) => navigate(routes.sopEdit(id))}
+                onToggleFavorite={toggleFavorite}
+              />
+            ))}
+          </TableBody>
+        </Table>
       )}
 
       <SopImportDialog open={importOpen} onClose={(createdId) => { setImportOpen(false); if (createdId) navigate(routes.sopDetail(createdId)); }} />

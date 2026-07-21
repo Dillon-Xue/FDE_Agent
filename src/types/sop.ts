@@ -28,15 +28,21 @@ export interface SopIndustryLink {
   createdAt: string;
 }
 
-/** SOP 文档（正文为 Markdown）。 */
+/**
+ * SOP 文档（正文为整篇 Markdown，v1.2.0 起不再阶段碎片）。
+ * 行业关联采用「行业 → SOP 1:1 外键 + SOP.industryIds 反向 N 派」模型：
+ * IndustryPack.sopId 为单数，SopDoc.industryIds 为数组（多个行业可共用一份 SOP）。
+ */
 export interface SopDoc {
   id: string;
   /** 标题。 */
   title: string;
   /** 分类 id（可选）。 */
   categoryId?: string;
-  /** Markdown 正文。 */
+  /** Markdown 正文（整篇文档，含全部阶段/章节）。 */
   content: string;
+  /** 列表卡摘要（可选；seed 时填前一两句，便于列表展示）。 */
+  summary?: string;
   /** 标签。 */
   tags: string[];
   /** 状态。 */
@@ -44,9 +50,8 @@ export interface SopDoc {
   /** 收藏（列表置顶）。 */
   favorite: boolean;
   /**
-   * 关联的行业包 id 列表。
-   * 本期仅作用于自定义行业包（IndustryPack.sopIds 可写）；内置 13 包只读。
-   * 该字段由 sopLinks 边表派生并写入，便于查询与展示。
+   * 关联的行业包 id 列表（反向，由 industryAssocService 维护）。
+   * 行业 → SOP 为 1:1（IndustryPack.sopId 单数）；SOP → 行业为 1:N（本数组）。
    */
   industryIds: string[];
   /** 来源：seed=初始种子 / user=用户新建 / import=导入。 */

@@ -28,6 +28,7 @@ export const routes = {
   settings: '/settings',
   settingsTemplates: '/settings/templates',
   settingsTemplateEdit: (id: string): string => `/settings/templates/${id}/edit`,
+  settingsAiModels: '/settings/ai-models',
   settingsTemplateReplace: (id: string): string => `/settings/templates/${id}/replace`,
 };
 

@@ -79,6 +79,22 @@ const { mockStorage, resetStorage } = vi.hoisted(() => {
     }),
     listCustomPacks: vi.fn(async () => [...customPacks.values()].map((v) => clone(v) as IndustryPack)),
     getCustomPack: vi.fn(async (id: IndustryId) => clone(customPacks.get(id))),
+    // ---- 行业关联覆盖（v1.2.0） ----
+    saveIndustryOverride: vi.fn(),
+    getIndustryOverride: vi.fn(),
+    listIndustryOverrides: vi.fn(async () => ({})),
+    // ---- 其余（模板集 / AI 模型，本测试不直接断言） ----
+    ensureSeedTemplateSet: vi.fn(),
+    saveTemplateSet: vi.fn(),
+    getTemplateSet: vi.fn(),
+    listTemplateSets: vi.fn(async () => []),
+    deleteTemplateSet: vi.fn(),
+    ensureSeedAiModel: vi.fn(),
+    saveAiModel: vi.fn(),
+    getAiModel: vi.fn(),
+    listAiModels: vi.fn(async () => []),
+    deleteAiModel: vi.fn(),
+    ensureSeedIndustryAssoc: vi.fn(),
     savePackMaterial: vi.fn(),
     listPackMaterials: vi.fn(async () => []),
     updatePackMaterial: vi.fn(),
@@ -222,17 +238,24 @@ describe('行业关联双向一致', () => {
     expect(bySop1.every((l) => l.industryId === 'custom-w')).toBe(true);
   });
 
-  it('内置行业包关联被忽略：IndustryPack.sopIds 不变（但 SOP 侧仍记录）', async () => {
+  it('内置行业包关联可读写（v1.2.0 决策 #7：放开内置包写）', async () => {
     const sop = await newSop('SOP-H');
 
-    const before = getIndustrySopIds('medical'); // 内置包只读
+    const before = getIndustrySopIds('medical'); // 种子未注入时为 []
+    expect(before).toEqual([]);
     await useSopStore.getState().linkIndustry(sop.id, 'medical');
     const after = getIndustrySopIds('medical');
 
-    expect(after).toEqual(before); // 内置包 sopIds 不变
+    expect(after).toContain(sop.id); // 内置包 sopId 现可被写入
     const got = await useSopStore.getState().getSop(sop.id);
-    expect(got!.industryIds).toContain('medical'); // SOP 侧仍记录
+    expect(got!.industryIds).toContain('medical'); // SOP 侧记录
     const links = await useSopStore.getState().listLinks(sop.id);
-    expect(links.some((l) => l.industryId === 'medical')).toBe(true); // 边仍存在
+    expect(links.some((l) => l.industryId === 'medical')).toBe(true); // 边存在
+
+    // 取消关联后回到无关联
+    await useSopStore.getState().unlinkIndustry(sop.id, 'medical');
+    expect(getIndustrySopIds('medical')).toEqual([]);
+    const got2 = await useSopStore.getState().getSop(sop.id);
+    expect(got2!.industryIds).not.toContain('medical');
   });
 });

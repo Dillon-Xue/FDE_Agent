@@ -47,7 +47,7 @@ export function SopIndustryLink({
       <DialogTitle>关联行业（双向同步）</DialogTitle>
       <DialogContent dividers>
         <Alert severity="info" sx={{ mb: 1 }}>
-          勾选即建立 SOP ↔ 行业 双向关联。内置 13 包只读：关联记录在 SOP 侧，行业侧展示留 P2；自定义行业包两端同步。
+          勾选即建立 SOP ↔ 行业 双向关联（1:N：一份 SOP 可被多个行业共用）。行业侧 sopId 为 1:1，勾选将把该行业的 SOP 关联指向本文档（替换原关联）；内置 13 包与自定义包均可写。
         </Alert>
         <List dense>
           {industries.map((p) => (

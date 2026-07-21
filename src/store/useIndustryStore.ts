@@ -13,6 +13,7 @@ import {
   updatePackMaterial,
   deletePackMaterial,
 } from '../data/industryPacks';
+import { storage } from '../services/storage';
 
 interface IndustryState {
   hydrated: boolean;
@@ -24,6 +25,8 @@ interface IndustryState {
   addPackMaterials: (industryId: IndustryId, files: File[]) => Promise<PackMaterial[]>;
   updatePackMaterial: (id: string, patch: Partial<Pick<PackMaterial, 'description' | 'tags'>>) => Promise<void>;
   deletePackMaterial: (id: string) => Promise<void>;
+  /** 三外键关联变更后触发行业卡片重渲染（不重新 hydrate，仅自增版本）。 */
+  bump: () => void;
 }
 
 export const useIndustryStore = create<IndustryState>((set, get) => ({
@@ -32,6 +35,8 @@ export const useIndustryStore = create<IndustryState>((set, get) => ({
 
   hydrate: async () => {
     if (get().hydrated) return;
+    // 先写入医疗/通用种子关联覆盖（幂等），再加载行业缓存（含 override 合并）。
+    await storage.ensureSeedIndustryAssoc();
     await hydrateIndustryCache();
     set((s) => ({ hydrated: true, version: s.version + 1 }));
   },
@@ -55,6 +60,10 @@ export const useIndustryStore = create<IndustryState>((set, get) => ({
 
   deletePackMaterial: async (id) => {
     await deletePackMaterial(id);
+    set((s) => ({ version: s.version + 1 }));
+  },
+
+  bump: () => {
     set((s) => ({ version: s.version + 1 }));
   },
 }));

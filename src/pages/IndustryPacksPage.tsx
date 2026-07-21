@@ -9,7 +9,7 @@
 // 复用 listIndustryPacks() 与 IndustryPicker 的卡片 + 搜索思路，遵循最小变更原则。
 // ============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Box,
@@ -17,7 +17,6 @@ import {
   Chip,
   Paper,
   Grid,
-  Card,
   TextField,
   InputAdornment,
   Dialog,
@@ -36,6 +35,14 @@ import {
   Snackbar,
   MenuItem,
   FormHelperText,
+  FormControl,
+  InputLabel,
+  Select,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -52,7 +59,12 @@ import AddLinkIcon from '@mui/icons-material/AddLink';
 import { listIndustryPacks, AUTO_SENSITIVE, getPackMaterials } from '../data/industryPacks';
 import { templatesForStage } from '../data/templates';
 import { useIndustryStore } from '../store/useIndustryStore';
-import { IndustrySopLink } from '../components/industry/IndustrySopLink';
+import { getAssoc, setAssoc } from '../services/industryAssocService';
+import { useAiModelStore } from '../store/useAiModelStore';
+import { useSopStore } from '../store/useSopStore';
+import { useTemplateSetStore } from '../store/useTemplateSetStore';
+import { IndustryAssocChips } from '../components/industry/IndustryAssocChips';
+import { IndustryAssocEditor } from '../components/industry/IndustryAssocEditor';
 import type { IndustryId, IndustryPack, PackMaterial } from '../types';
 
 /** 该行业包内置 SOP 模板数：覆盖其阶段增强所涉及的全局 SOP 模板并集。 */
@@ -130,7 +142,7 @@ export function IndustryPacksPage() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<IndustryPack | null>(null);
   const [materialPack, setMaterialPack] = useState<IndustryPack | null>(null);
-  const [sopLinkPack, setSopLinkPack] = useState<IndustryPack | null>(null);
+  const [assocPack, setAssocPack] = useState<IndustryPack | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   // 订阅行业包 store 版本：自定义包/资料变更后强制重渲染。
@@ -147,6 +159,9 @@ export function IndustryPacksPage() {
         <CategoryIcon color="action" />
         <Typography variant="h6">行业</Typography>
         <Chip size="small" label={`共 ${listIndustryPacks().length} 个`} variant="outlined" />
+        <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          新建行业
+        </Button>
         <Box sx={{ flex: 1 }} />
       </Box>
 
@@ -173,112 +188,81 @@ export function IndustryPacksPage() {
           </Typography>
         </Paper>
       ) : (
-        <Grid container spacing={2}>
-          {packs.map((pk) => (
-            <Grid item xs={12} sm={6} md={3} key={pk.industryId}>
-              <Card
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell><strong>行业名称</strong></TableCell>
+              <TableCell><strong>类型 / 深度</strong></TableCell>
+              <TableCell><strong>关联模型 · SOP · 模板集</strong></TableCell>
+              <TableCell><strong>资料数</strong></TableCell>
+              <TableCell><strong>操作</strong></TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {packs.map((pk) => (
+              <TableRow
+                key={pk.industryId}
+                hover
+                sx={{ cursor: 'pointer' }}
                 onClick={() => setSelected(pk)}
-                sx={{
-                  p: 2,
-                  cursor: 'pointer',
-                  height: '100%',
-                  border: '1px solid #E2E8F0',
-                  '&:hover': { borderColor: '#2563EB', boxShadow: 1 },
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
               >
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Typography fontWeight={700}>{pk.name}</Typography>
-                  <Stack direction="row" spacing={0.5}>
+                <TableCell>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Typography fontWeight={700}>{pk.name}</Typography>
                     {pk.custom && (
                       <Chip size="small" label="自定义" color="secondary" variant="outlined" />
                     )}
-                    <Chip
-                      size="small"
-                      label={pk.depth === 'deep' ? '深' : '基础'}
-                      color={pk.depth === 'deep' ? 'error' : 'default'}
-                      variant="outlined"
-                    />
-                  </Stack>
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                  {pk.knowledge.policies.slice(0, 2).join('、') || '通用合规'}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                  痛点 {pk.painPoints.length} · 风险 {pk.risks.length} · AI {pk.aiEntryPoints.length}
-                </Typography>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-                  {isSensitive(pk) && (
-                    <Chip
-                      size="small"
-                      icon={<LockIcon fontSize="small" />}
-                      label="强制本地"
-                      color="error"
-                    />
-                  )}
+                    {isSensitive(pk) && (
+                      <Chip size="small" icon={<LockIcon fontSize="small" />} label="强制本地" color="error" />
+                    )}
+                  </Box>
+                </TableCell>
+                <TableCell>
                   <Chip
                     size="small"
-                    icon={<DescriptionIcon fontSize="small" />}
-                    label={`资料 ${(pk.materials ?? []).length}`}
+                    label={pk.depth === 'deep' ? '深度包' : '基础包'}
+                    color={pk.depth === 'deep' ? 'error' : 'default'}
                     variant="outlined"
                   />
-                </Box>
-
-                <Box
-                  sx={{ display: 'flex', gap: 1, mt: 'auto', pt: 1.5 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    fullWidth
-                    startIcon={<FolderOpenIcon />}
-                    onClick={() => setMaterialPack(pk)}
-                  >
-                    编辑资料
-                  </Button>
-                </Box>
-              </Card>
-            </Grid>
-          ))}
-
-          {/* 末尾：空白 + 号虚线卡片 → 创建自定义行业包 */}
-          <Grid item xs={12} sm={6} md={3}>
-            <Card
-              onClick={() => setCreateOpen(true)}
-              sx={{
-                p: 2,
-                height: '100%',
-                minHeight: 150,
-                cursor: 'pointer',
-                border: '2px dashed #CBD5E1',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#64748B',
-                '&:hover': { borderColor: '#2563EB', color: '#2563EB', background: '#F8FAFC' },
-              }}
-            >
-              <AddIcon sx={{ fontSize: 40 }} />
-              <Typography variant="body2" sx={{ mt: 1 }}>
-                新建行业
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                上传你的行业资料
-              </Typography>
-            </Card>
-          </Grid>
-        </Grid>
+                </TableCell>
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  {/* v1.2.0：行业关联三件套（模型 / SOP / 模板集），已关联 Chip 可点击跳对应页 */}
+                  <IndustryAssocChips industryId={pk.industryId} />
+                </TableCell>
+                <TableCell>{getPackMaterials(pk.industryId).length}</TableCell>
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  <Stack direction="row" spacing={0.5}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<FolderOpenIcon />}
+                      onClick={() => setMaterialPack(pk)}
+                    >
+                      查看资料
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="primary"
+                      startIcon={<AddLinkIcon />}
+                      onClick={() => setAssocPack(pk)}
+                    >
+                      管理关联
+                    </Button>
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
 
-      <IndustryPackDialog pack={selected} onClose={() => setSelected(null)} onBrowseProjects={() => navigate('/dashboard')} onEditMaterials={(p) => setMaterialPack(p)} onLinkSop={(p) => setSopLinkPack(p)} />
+      <IndustryPackDialog pack={selected} onClose={() => setSelected(null)} onBrowseProjects={() => navigate('/dashboard')} onEditMaterials={(p) => setMaterialPack(p)} onManageAssoc={(p) => setAssocPack(p)} />
       <CreatePackDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreated={(p) => { setCreateOpen(false); setSelected(p); }} />
       <MaterialsDialog pack={materialPack} onClose={() => setMaterialPack(null)} />
 
-      {/* v1.1.0：自定义行业包 ↔ SOP 双向关联（内置 13 包只读） */}
-      <IndustrySopLink industryId={sopLinkPack?.industryId ?? ''} open={!!sopLinkPack} onClose={() => setSopLinkPack(null)} />
+      {/* v1.2.0：行业关联编辑（内置 + 自定义行业包均可写，决策 #7） */}
+      <IndustryAssocEditor industryId={assocPack?.industryId ?? ''} open={!!assocPack} onClose={() => setAssocPack(null)} />
     </Box>
   );
 }
@@ -292,18 +276,19 @@ function IndustryPackDialog({
   onClose,
   onBrowseProjects,
   onEditMaterials,
-  onLinkSop,
+  onManageAssoc,
 }: {
   pack: IndustryPack | null;
   onClose: () => void;
   onBrowseProjects: () => void;
   onEditMaterials: (p: IndustryPack) => void;
-  /** v1.1.0：关联 SOP 入口（仅自定义包可用）。 */
-  onLinkSop?: (p: IndustryPack) => void;
+  /** v1.2.0：管理行业关联（模型 / SOP / 模板集），内置 + 自定义包均可。 */
+  onManageAssoc: (p: IndustryPack) => void;
 }) {
-  // 订阅版本，使资料数量实时刷新
+  // 订阅版本，使关联/资料数量实时刷新
   useIndustryStore((s) => s.version);
   const liveMaterials = pack ? getPackMaterials(pack.industryId) : [];
+  const liveAssoc = pack ? getAssoc(pack.industryId) : null;
   return (
     <Dialog open={!!pack} onClose={onClose} maxWidth="md" fullWidth scroll="paper">
       {pack && (
@@ -423,16 +408,35 @@ function IndustryPackDialog({
                 </Section>
               </Grid>
             </Grid>
+
+            {/* v1.2.0：关联配置小节（模型 / SOP / 模板集 三件套） */}
+            <Divider sx={{ my: 2 }} />
+            <Section title="关联配置（行业 1:1 绑定 模型 / SOP / 模板集）">
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <IndustryAssocChips industryId={pack.industryId} size="medium" />
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<AddLinkIcon />}
+                  onClick={() => onManageAssoc(pack)}
+                >
+                  管理关联
+                </Button>
+              </Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                {liveAssoc?.modelId || liveAssoc?.sopId || liveAssoc?.templateSetId
+                  ? '点击上方可更换或取消关联；已关联的 Chip 可跳转至对应实体。'
+                  : '尚未绑定任何模型 / SOP / 模板集，点击「管理关联」进行配置。'}
+              </Typography>
+            </Section>
           </DialogContent>
           <DialogActions>
             <Button onClick={() => onEditMaterials(pack)}>编辑资料</Button>
             <Button onClick={onBrowseProjects}>浏览项目</Button>
-            {/* v1.1.0：仅自定义行业包可关联 SOP（内置 13 包只读） */}
-            {pack.custom && onLinkSop && (
-              <Button onClick={() => onLinkSop(pack)} startIcon={<AddLinkIcon />}>
-                关联 SOP
-              </Button>
-            )}
+            {/* v1.2.0：管理关联（内置 + 自定义行业包均可写，决策 #7） */}
+            <Button onClick={() => onManageAssoc(pack)} startIcon={<AddLinkIcon />} variant="outlined">
+              管理关联
+            </Button>
             <Button onClick={onClose} variant="contained">关闭</Button>
           </DialogActions>
         </>
@@ -445,7 +449,7 @@ function IndustryPackDialog({
 // 创建自定义行业包 Dialog
 // ---------------------------------------------------------------------------
 
-function CreatePackDialog({
+export function CreatePackDialog({
   open,
   onClose,
   onCreated,
@@ -455,12 +459,33 @@ function CreatePackDialog({
   onCreated: (p: IndustryPack) => void;
 }) {
   const createCustomPack = useIndustryStore((s) => s.createCustomPack);
+  const bump = useIndustryStore((s) => s.bump);
+
+  // 关联下拉数据源（v1.2.0：新建行业时即可绑定 模型 / SOP / 模板集）
+  const aiModels = useAiModelStore((s) => s.aiModels);
+  const sops = useSopStore((s) => s.sops);
+  const templateSets = useTemplateSetStore((s) => s.templateSets);
+  const hydrateAi = useAiModelStore((s) => s.hydrate);
+  const hydrateSop = useSopStore((s) => s.hydrate);
+  const hydrateTs = useTemplateSetStore((s) => s.hydrate);
+
   const [name, setName] = useState('');
   const [id, setId] = useState('');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [modelId, setModelId] = useState('');
+  const [sopId, setSopId] = useState('');
+  const [templateSetId, setTemplateSetId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // 打开时确保三个关联源已 hydrate（幂等），下拉才会有可选项。
+  useEffect(() => {
+    if (!open) return;
+    if (!useAiModelStore.getState().loaded) void hydrateAi();
+    if (!useSopStore.getState().loaded) void hydrateSop();
+    if (!useTemplateSetStore.getState().loaded) void hydrateTs();
+  }, [open, hydrateAi, hydrateSop, hydrateTs]);
 
   const existingIds = useMemo(
     () => new Set(listIndustryPacks().map((p) => p.industryId)),
@@ -473,6 +498,9 @@ function CreatePackDialog({
     setId('');
     setDescription('');
     setFiles([]);
+    setModelId('');
+    setSopId('');
+    setTemplateSetId('');
     setError('');
     setBusy(false);
   };
@@ -486,6 +514,13 @@ function CreatePackDialog({
     setError('');
     try {
       const pack = await createCustomPack(name.trim(), id.trim(), description.trim(), files);
+      // 写入行业关联（单写者双写，空值=不关联）。走 v1.2.0 既有 setAssoc，不绕开。
+      await setAssoc(pack.industryId, {
+        modelId: modelId || null,
+        sopId: sopId || null,
+        templateSetId: templateSetId || null,
+      });
+      bump();
       reset();
       onCreated(pack);
     } catch (e) {
@@ -525,6 +560,51 @@ function CreatePackDialog({
             onChange={(e) => setDescription(e.target.value)}
             placeholder="描述该行业的业务特点、合规要点、典型痛点…"
           />
+
+          {/* v1.2.0：新建行业时即可绑定 模型 / SOP / 模板集（不关联则留空） */}
+          <FormControl fullWidth size="small">
+            <InputLabel id="assoc-model-label">关联 AI 模型</InputLabel>
+            <Select
+              labelId="assoc-model-label"
+              label="关联 AI 模型"
+              value={modelId}
+              onChange={(e) => setModelId(e.target.value)}
+            >
+              <MenuItem value=""><em>不关联</em></MenuItem>
+              {aiModels.map((m) => (
+                <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth size="small">
+            <InputLabel id="assoc-sop-label">关联 SOP</InputLabel>
+            <Select
+              labelId="assoc-sop-label"
+              label="关联 SOP"
+              value={sopId}
+              onChange={(e) => setSopId(e.target.value)}
+            >
+              <MenuItem value=""><em>不关联</em></MenuItem>
+              {sops.map((s) => (
+                <MenuItem key={s.id} value={s.id}>{s.title}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth size="small">
+            <InputLabel id="assoc-templateSet-label">关联模板集</InputLabel>
+            <Select
+              labelId="assoc-templateSet-label"
+              label="关联模板集"
+              value={templateSetId}
+              onChange={(e) => setTemplateSetId(e.target.value)}
+            >
+              <MenuItem value=""><em>不关联</em></MenuItem>
+              {templateSets.map((t) => (
+                <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
           <Box>
             <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
               上传行业资料（可多选）

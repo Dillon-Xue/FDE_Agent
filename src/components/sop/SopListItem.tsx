@@ -1,14 +1,22 @@
 // ============================================================================
-// SopListItem —— SOP 列表项（v1.1.0，SOP 模块）
-// 展示标题 / 状态 / 标签 / 收藏星；点击进入详情，星标切换收藏。
+// SopListItem —— SOP 列表行（v1.2.0，SOP 模块）
+// 服务于 SopListPage 的 MUI Table：一行一个完整 SOP 文档。
+// 列：标题 | 摘要 | 关联行业 Chip | 操作（收藏 / 查看 / 编辑）。
+// 不渲染任何「来源(seed/import/user)」标签——用户不关心数据来源。
+// 关联行业 Chip 点击跳行业页并携带 ?industry=<id> 过滤。
 // ============================================================================
 
 import React from 'react';
-import { Box, Typography, Paper, Chip, Stack, IconButton, Tooltip } from '@mui/material';
+import { TableRow, TableCell, Typography, Chip, Stack, IconButton, Tooltip, Box } from '@mui/material';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
-import DescriptionIcon from '@mui/icons-material/Description';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import EditIcon from '@mui/icons-material/Edit';
+import { useNavigate } from 'react-router-dom';
 import type { SopDoc, SopStatus } from '../../types/sop';
+import { INDUSTRY_LABELS } from '../../data/industryPacks';
+import { getIndustriesBySop } from '../../services/industryAssocService';
+import { routes } from '../../routes';
 
 /** 状态 → 颜色。 */
 const STATUS_COLOR: Record<SopStatus, 'default' | 'warning' | 'success' | 'error'> = {
@@ -25,62 +33,88 @@ const STATUS_LABEL: Record<SopStatus, string> = {
   archived: '已归档',
 };
 
-/** SOP 列表项。 */
+/** 取列表摘要：优先 summary；否则取正文首行非空内容并剥离 markdown 标记（截断一行）。 */
+function deriveSummary(sop: SopDoc): string {
+  if (sop.summary && sop.summary.trim()) return sop.summary.trim();
+  const line = sop.content
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!line) return '（空正文）';
+  return line.replace(/^#+\s*/, '').replace(/[*_`>#]/g, '').slice(0, 80);
+}
+
+/** SOP 列表行。 */
 export function SopListItem({
   sop,
   onOpen,
+  onEdit,
   onToggleFavorite,
 }: {
   sop: SopDoc;
   onOpen: (id: string) => void;
+  onEdit: (id: string) => void;
   onToggleFavorite: (id: string) => void;
 }) {
+  const navigate = useNavigate();
+  const industries = getIndustriesBySop(sop.id);
+
+  const jumpIndustry = (industryId: string) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigate(`${routes.industryPacks}?industry=${industryId}`);
+  };
+
   return (
-    <Paper
-      variant="outlined"
-      onClick={() => onOpen(sop.id)}
-      sx={{
-        p: 2,
-        cursor: 'pointer',
-        '&:hover': { borderColor: '#2563EB', boxShadow: 1 },
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 1,
-      }}
-    >
-      <DescriptionIcon color="action" sx={{ mt: 0.3 }} />
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+    <TableRow hover sx={{ cursor: 'pointer' }} onClick={() => onOpen(sop.id)}>
+      <TableCell>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-          <Typography fontWeight={700} noWrap>{sop.title}</Typography>
+          <Typography fontWeight={700}>{sop.title}</Typography>
           <Chip size="small" label={STATUS_LABEL[sop.status]} color={STATUS_COLOR[sop.status]} variant="outlined" />
-          {sop.source === 'seed' && <Chip size="small" label="种子" variant="outlined" />}
-          {sop.source === 'import' && <Chip size="small" label="导入" variant="outlined" />}
         </Box>
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ display: 'block', mt: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-        >
-          {sop.content.replace(/[#*`>-\s]/g, '').slice(0, 80) || '（空正文）'}
+      </TableCell>
+      <TableCell sx={{ maxWidth: 420 }}>
+        <Typography variant="body2" color="text.secondary" noWrap title={deriveSummary(sop)}>
+          {deriveSummary(sop)}
         </Typography>
-        <Stack direction="row" spacing={0.5} sx={{ mt: 0.5, flexWrap: 'wrap', gap: 0.5 }}>
-          {sop.tags.slice(0, 4).map((t) => (<Chip key={t} size="small" label={t} variant="outlined" />))}
-          {sop.industryIds.length > 0 && (
-            <Chip size="small" icon={<DescriptionIcon />} label={`关联 ${sop.industryIds.length} 行业`} color="info" variant="outlined" />
-          )}
+      </TableCell>
+      <TableCell>
+        {industries.length === 0 ? (
+          <Typography variant="caption" color="text.secondary">—</Typography>
+        ) : (
+          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+            {industries.map((industryId) => (
+              <Chip
+                key={industryId}
+                size="small"
+                label={INDUSTRY_LABELS[industryId] ?? industryId}
+                color="info"
+                variant="outlined"
+                onClick={jumpIndustry(industryId)}
+                sx={{ cursor: 'pointer' }}
+              />
+            ))}
+          </Stack>
+        )}
+      </TableCell>
+      <TableCell onClick={(e) => e.stopPropagation()}>
+        <Stack direction="row" spacing={0.5}>
+          <Tooltip title={sop.favorite ? '取消收藏' : '收藏置顶'}>
+            <IconButton size="small" onClick={() => onToggleFavorite(sop.id)}>
+              {sop.favorite ? <StarIcon color="warning" /> : <StarBorderIcon />}
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="查看">
+            <IconButton size="small" onClick={() => onOpen(sop.id)}>
+              <VisibilityIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="编辑">
+            <IconButton size="small" onClick={() => onEdit(sop.id)}>
+              <EditIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Stack>
-      </Box>
-      <Tooltip title={sop.favorite ? '取消收藏' : '收藏置顶'}>
-        <IconButton
-          size="small"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(sop.id);
-          }}
-        >
-          {sop.favorite ? <StarIcon color="warning" /> : <StarBorderIcon />}
-        </IconButton>
-      </Tooltip>
-    </Paper>
+      </TableCell>
+    </TableRow>
   );
 }

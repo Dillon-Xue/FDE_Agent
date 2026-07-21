@@ -12,6 +12,7 @@ import type {
   ProjectFilter,
 } from '../types';
 import { storage } from '../services/storage';
+import { regenerateProject } from '../services/projectRegenService';
 
 interface ProjectState {
   projects: Project[];
@@ -35,6 +36,9 @@ interface ProjectState {
   /** 版本。 */
   loadVersions: (projectId: string) => Promise<RequirementVersion[]>;
   saveVersion: (v: RequirementVersion) => Promise<void>;
+
+  /** 重新生成项目（归档 → 重生成 → 合并 → 更新 bound*，v1.2.0 模块 E）。 */
+  regenerateProject: (id: string) => Promise<void>;
 
   /** 附件。 */
   loadAttachments: (projectId: string) => Promise<Attachment[]>;
@@ -101,6 +105,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   saveVersion: async (v) => {
     await storage.saveVersion(v);
+  },
+
+  regenerateProject: async (id) => {
+    const project = get().projects.find((p) => p.projectId === id);
+    if (!project) return;
+    const result = await regenerateProject(project);
+    set((s) => ({ projects: s.projects.map((p) => (p.projectId === id ? result.project : p)) }));
   },
 
   loadAttachments: async (projectId) => {

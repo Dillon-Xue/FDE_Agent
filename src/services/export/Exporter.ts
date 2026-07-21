@@ -5,7 +5,7 @@
 
 import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
-import type { GeneratedDoc } from '../../types';
+import type { ArchivedDoc, GeneratedDoc } from '../../types';
 import { DocRenderer } from '../doc/DocRenderer';
 
 function todayStr(): string {
@@ -36,4 +36,75 @@ export function exportTemplateJson(doc: GeneratedDoc, projectName: string): void
   const json = DocRenderer.exportTemplate(doc);
   const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
   saveAs(blob, `${projectName}_${doc.templateName}_模板.json`);
+}
+
+// ===========================================================================
+// v1.2.0，模块 C：归档快照 ↔ 可导出文档
+// ArchivedDoc 是 GeneratedDoc 的内容镜像（去 projectId）。导出时重建为
+// GeneratedDoc（补 projectId）后交给 DocRenderer.renderToDocx，保证与在线编辑
+// 完全一致。
+// ===========================================================================
+
+/** GeneratedDoc → ArchivedDoc（内容镜像，去 projectId）。 */
+export function toArchivedDoc(doc: GeneratedDoc): ArchivedDoc {
+  return {
+    docId: doc.docId,
+    templateId: doc.templateId,
+    templateName: doc.templateName,
+    format: doc.format,
+    stage: doc.stage,
+    version: doc.version,
+    sections: doc.sections,
+    fieldMap: doc.fieldMap,
+    completion: doc.completion,
+    redFieldCount: doc.redFieldCount,
+  };
+}
+
+/** ArchivedDoc + projectId → GeneratedDoc（补回 projectId 以重建可渲染文档）。 */
+export function fromArchivedDoc(ad: ArchivedDoc, projectId: string): GeneratedDoc {
+  return {
+    docId: ad.docId,
+    projectId,
+    stage: ad.stage,
+    templateId: ad.templateId,
+    templateName: ad.templateName,
+    format: ad.format,
+    version: ad.version,
+    sections: ad.sections,
+    fieldMap: ad.fieldMap,
+    completion: ad.completion,
+    redFieldCount: ad.redFieldCount,
+  };
+}
+
+/** 导出单个归档文档为 docx（按模板名/版本/日期命名）。 */
+export async function exportSingleArchivedDoc(
+  ad: ArchivedDoc,
+  projectId: string,
+  projectName: string,
+): Promise<void> {
+  const doc = fromArchivedDoc(ad, projectId);
+  await exportDoc(doc, projectName);
+}
+
+/**
+ * 导出某版本的全部归档文档为 zip 过程文档包（版本号命名）。
+ * 内部将 ArchivedDoc 重建为 GeneratedDoc 后批量渲染。
+ */
+export async function exportVersionDocs(
+  projectName: string,
+  version: string,
+  projectId: string,
+  docs: ArchivedDoc[],
+): Promise<void> {
+  const zip = new JSZip();
+  for (const ad of docs) {
+    const doc = fromArchivedDoc(ad, projectId);
+    const blob = await DocRenderer.renderToDocx(doc);
+    const name = `${projectName}_${doc.templateName}_${doc.version}_${todayStr()}.docx`;
+    zip.file(name, blob);
+  }
+  const out = await zip.generateAsync({ type: 'blob' });
+  saveAs(out, `${projectName}_版本${version}_过程文档包_${todayStr()}.zip`);
 }

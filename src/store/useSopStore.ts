@@ -14,7 +14,8 @@ import type {
   SopStatus,
 } from '../types/sop';
 import { storage } from '../services/storage';
-import { getIndustrySopIds, setIndustrySopIds } from '../data/industryPacks';
+import { getIndustryPack } from '../data/industryPacks';
+import { setAssoc } from '../services/industryAssocService';
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -22,10 +23,6 @@ function nowIso(): string {
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function addUnique(arr: string[], v: string): string[] {
-  return Array.from(new Set([...arr, v]));
 }
 
 /** upsert 入参。 */
@@ -186,11 +183,8 @@ export const useSopStore = create<SopState>((set, get) => ({
         createdAt: nowIso(),
       });
     }
-    const sop = await storage.getSop(sopId);
-    if (sop && !sop.industryIds.includes(industryId)) {
-      await storage.saveSop({ ...sop, industryIds: [...sop.industryIds, industryId] });
-    }
-    await setIndustrySopIds(industryId, addUnique(await getIndustrySopIds(industryId), sopId));
+    // 行业 → SOP 为 1:1（内置/自定义均可写）；setAssoc 双写 SOP.industryIds。
+    await setAssoc(industryId, { sopId });
     await get().refresh();
   },
 
@@ -198,48 +192,23 @@ export const useSopStore = create<SopState>((set, get) => ({
     const links = await storage.listSopLinks(sopId);
     const hit = links.find((l) => l.industryId === industryId);
     if (hit) await storage.deleteSopLink(hit.id);
+    // 该行业当前正关联此 SOP 时，取消其 1:1 关联（双写移除 SOP.industryIds）。
+    const pack = getIndustryPack(industryId);
+    if (pack.sopId === sopId) {
+      await setAssoc(industryId, { sopId: undefined });
+    }
+    // 兜底：确保 SOP.industryIds 不含本行业（setAssoc 反向同步已处理）。
     const sop = await storage.getSop(sopId);
     if (sop && sop.industryIds.includes(industryId)) {
       await storage.saveSop({ ...sop, industryIds: sop.industryIds.filter((x) => x !== industryId) });
     }
-    await setIndustrySopIds(
-      industryId,
-      (await getIndustrySopIds(industryId)).filter((x) => x !== sopId),
-    );
     await get().refresh();
   },
 
   setIndustrySopLinks: async (industryId, sopIds) => {
-    const existing = await storage.listSopLinks(undefined, industryId);
-    const existingSopIds = new Set(existing.map((l) => l.sopId));
-    const target = new Set(sopIds);
-
-    // 新增关联
-    for (const sid of sopIds) {
-      if (!existingSopIds.has(sid)) {
-        await storage.saveSopLink({
-          id: `link-${sid}-${industryId}`,
-          sopId: sid,
-          industryId,
-          createdAt: nowIso(),
-        });
-        const sop = await storage.getSop(sid);
-        if (sop && !sop.industryIds.includes(industryId)) {
-          await storage.saveSop({ ...sop, industryIds: [...sop.industryIds, industryId] });
-        }
-      }
-    }
-    // 移除不再关联的边，并同步 SOP.industryIds
-    for (const l of existing) {
-      if (!target.has(l.sopId)) {
-        await storage.deleteSopLink(l.id);
-        const sop = await storage.getSop(l.sopId);
-        if (sop) {
-          await storage.saveSop({ ...sop, industryIds: sop.industryIds.filter((x) => x !== industryId) });
-        }
-      }
-    }
-    await setIndustrySopIds(industryId, sopIds);
+    // v1.2.0：行业 → SOP 为 1:1，取数组末位作为唯一关联（空数组=取消关联）。
+    const sopId = sopIds.length > 0 ? sopIds[sopIds.length - 1] : undefined;
+    await setAssoc(industryId, { sopId });
     await get().refresh();
   },
 

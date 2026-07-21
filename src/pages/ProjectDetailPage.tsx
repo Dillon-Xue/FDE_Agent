@@ -13,6 +13,7 @@ import { useProjectStore } from '../store/useProjectStore';
 import { StageFlow } from '../components/kanban/StageFlow';
 import { StageCard } from '../components/kanban/StageCard';
 import { PlanCard } from '../components/kanban/PlanCard';
+import { ChangeBanner } from '../components/project/ChangeBanner';
 import { RiskLight, AiModeChip, StatusBadge } from '../components/common';
 import {
   overallRisk,
@@ -20,10 +21,7 @@ import {
   milestonePercent,
   deviationCount,
   computeStageAudit,
-  generatePlan,
-  type NewProjectInput,
 } from '../data/planGenerator';
-import { getIndustryPack, AUTO_SENSITIVE } from '../data/industryPacks';
 import { templatesForStage, getTemplate } from '../data/templates';
 import { createProjectFromInput, generateProjectDocs, buildStageDoc, makeDocId, findIoNameById } from '../data/planGenerator';
 import { analyzeDownstreamImpact } from '../data/downstreamAnalyzer';
@@ -43,8 +41,10 @@ export function ProjectDetailPage() {
   const saveDoc = useProjectStore((s) => s.saveDoc);
 
   const project = id ? projects.find((p) => p.projectId === id) : undefined;
+  const regenerateProject = useProjectStore((s) => s.regenerateProject);
   const [expanded, setExpanded] = useState<number | null>(project ? project.currentStage : null);
   const [docs, setDocs] = useState<GeneratedDoc[]>([]);
+  const [regenBusy, setRegenBusy] = useState(false);
   const [downstream, setDownstream] = useState<{ open: boolean; impacts: DownstreamImpact[]; confirmedOutputName: string }>({
     open: false,
     impacts: [],
@@ -151,20 +151,17 @@ export function ProjectDetailPage() {
   };
 
   const regenerate = async () => {
-    const pack = getIndustryPack(project.industryId);
-    const input: NewProjectInput = {
-      industryId: project.industryId,
-      industryName: pack.name,
-      sensitive: project.sensitive,
-      totalWeeks: computeWeeksFromPeriod(project.period),
-      overview: project.overview,
-    };
-    const stages = generatePlan(input, pack, 1);
-    updateProject(project.projectId, { ...project, stages, currentStage: 1 });
-    const newDocs = await generateProjectDocs({ ...project, stages }, []);
-    for (const d of newDocs) await saveDoc(d);
-    setDocs(newDocs);
-    setExpanded(1);
+    setRegenBusy(true);
+    try {
+      // 经 projectRegenService：归档当前文档 → 重新生成计划与文档 → 按 docId 合并（保留用户已填）
+      // → 更新 bound* 为当前行业关联。结果已落库，store 内 projects 同步刷新。
+      await regenerateProject(project.projectId);
+      const newDocs = await useProjectStore.getState().loadDocs(project.projectId);
+      setDocs(newDocs);
+      setExpanded(project.currentStage);
+    } finally {
+      setRegenBusy(false);
+    }
   };
 
   /** 仅 aiEntryPoints / riskPoints / industryPainPoints 为 CommonItem[]，可在此速览区增删。 */
@@ -197,8 +194,12 @@ export function ProjectDetailPage() {
         <Button variant="outlined" startIcon={<HistoryIcon />} onClick={() => navigate(`/projects/${project.projectId}/versions`)}>需求版本</Button>
         <Button variant="outlined" startIcon={<HubIcon />} onClick={() => navigate(routes.common(project.projectId))}>项目通用内容</Button>
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportProjectDocs(project.name, docs)}>按项目导出</Button>
-        <Button variant="outlined" startIcon={<AutorenewIcon />} onClick={regenerate}>重新生成计划</Button>
+        <Button variant="outlined" startIcon={<AutorenewIcon />} onClick={regenerate} disabled={regenBusy}>
+          {regenBusy ? '重新生成中…' : '重新生成计划'}
+        </Button>
       </Box>
+
+      <ChangeBanner project={project} onRegenerate={regenerate} busy={regenBusy} />
 
       <Paper sx={{ px: 2, py: 1, mb: 2, overflowX: 'auto' }}>
         <StageFlow current={project.currentStage} />
@@ -290,12 +291,4 @@ export function ProjectDetailPage() {
       />
     </Box>
   );
-}
-
-function computeWeeksFromPeriod(period: { start: string; end: string }): number {
-  if (!period.start || !period.end) return 8;
-  const a = new Date(period.start).getTime();
-  const b = new Date(period.end).getTime();
-  if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return 8;
-  return Math.max(1, Math.round((b - a) / (7 * 86400000)));
 }

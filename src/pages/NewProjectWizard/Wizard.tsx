@@ -5,6 +5,10 @@ import type { IndustryId, ProjectOverview, Attachment } from '../../types';
 import { getIndustryPack, AUTO_SENSITIVE } from '../../data/industryPacks';
 import { createProjectFromInput, generateProjectDocs, type NewProjectInput } from '../../data/planGenerator';
 import { useProjectStore } from '../../store/useProjectStore';
+import { useAiModelStore } from '../../store/useAiModelStore';
+import { useSopStore } from '../../store/useSopStore';
+import { useTemplateSetStore } from '../../store/useTemplateSetStore';
+import { getAssoc } from '../../services/industryAssocService';
 import { IndustryPicker } from '../../components/wizard/IndustryPicker';
 import { OverviewForm } from '../../components/wizard/OverviewForm';
 import { ImportDropzone } from '../../components/wizard/ImportDropzone';
@@ -52,6 +56,14 @@ export function NewProjectWizard() {
   const autoSensitive = AUTO_SENSITIVE.includes(industryId);
   const sensitive = autoSensitive || userSensitive;
   const aiMode = resolveAiMode(sensitive);
+
+  // v1.2.0：当前行业绑定的关联摘要（用于确认页，可在「行业」页修改）。
+  const assoc = getAssoc(industryId);
+  const assocSummary: Array<{ label: string; name: string | null }> = [
+    { label: 'AI 模型', name: assoc.modelId ? (useAiModelStore.getState().aiModels.find((m) => m.id === assoc.modelId)?.name ?? assoc.modelId) : null },
+    { label: 'SOP', name: assoc.sopId ? (useSopStore.getState().sops.find((s) => s.id === assoc.sopId)?.title ?? assoc.sopId) : null },
+    { label: '模板集', name: assoc.templateSetId ? (useTemplateSetStore.getState().templateSets.find((t) => t.id === assoc.templateSetId)?.name ?? assoc.templateSetId) : null },
+  ];
 
   const requiredOk =
     overview.client.trim() &&
@@ -131,6 +143,14 @@ export function NewProjectWizard() {
               <Typography variant="body2">敏感：{sensitive ? '是（强制本地）' : '否'} · AI 模式：{aiMode}</Typography>
               <Typography variant="body2">需求：{overview.customerNeeds || '—'}</Typography>
               {attachment && <Typography variant="caption" color="text.secondary">已导入附件：{attachment.originalName}</Typography>}
+              <Typography variant="subtitle2" sx={{ mt: 1.5, mb: 0.5 }}>行业关联（创建时快照，用于后续变更比对）</Typography>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                {assocSummary.map((a) => (
+                  <Typography key={a.label} variant="body2" sx={{ mr: 2 }}>
+                    {a.label}：<b>{a.name ?? '未关联'}</b>
+                  </Typography>
+                ))}
+              </Box>
             </Paper>
           </Box>
         )}

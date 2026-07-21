@@ -21,13 +21,24 @@ import type {
   SopIndustryLink,
   SopVersion,
   SopFilter,
+  AiModel,
+  TemplateSet,
+  IndustryAssocOverride,
 } from '../../types';
 import type { StorageService } from './StorageService';
 import { buildSeedSops } from '../../data/seedSop';
+import { buildSeedTemplateSets } from '../../data/seedTemplateSet';
+import { buildSeedAiModels } from '../../data/seedAiModel';
+import { buildSeedIndustryAssocs } from '../../data/seedIndustryAssoc';
 
 interface SettingRow {
   key: string;
   value: string;
+}
+
+/** 行业关联覆盖行（industry_overrides 表）。仅持久化三外键。 */
+interface IndustryOverrideRow extends IndustryAssocOverride {
+  industryId: string;
 }
 
 /**
@@ -36,6 +47,34 @@ interface SettingRow {
  * 自定义行业包与资料（v2）：customPacks / packMaterials
  * v1.1.0：userTemplates / sopDocs / sopCategories / sopLinks / sopVersions
  */
+
+/**
+ * 判定「v1.1.0 遗留的阶段碎片 SOP」应被清理的 id 集合（纯函数，幂等、可单测）。
+ * 满足任一即视为脏数据（应删除）：
+ *   1) id 形如 stage-* / sop-stage-* / stageN-* 等阶段碎片模式；
+ *   2) title 以「阶段」开头 且 正文缺失完整文档特征
+ *      （不含 标准作业程序 / Standard Operating Procedure / 概述 等标记）。
+ * 正常完整文档（如 sop-med / sop-gen）不会被误删。
+ */
+export function classifyLegacyStageFragments(existing: SopDoc[]): string[] {
+  const STAGE_ID_RE = /^(sop-)?stage[-_]/i;
+  const FULL_DOC_MARKERS = [
+    '标准作业程序',
+    'Standard Operating Procedure',
+    '# 概述',
+    '## 1 概述',
+    '# 1  概述',
+    '概述',
+  ];
+  const isFragment = (doc: SopDoc): boolean => {
+    if (STAGE_ID_RE.test(doc.id)) return true;
+    const titleStartsWithStage = doc.title.startsWith('阶段');
+    const lacksFullDoc = !FULL_DOC_MARKERS.some((m) => doc.content.includes(m));
+    return titleStartsWithStage && lacksFullDoc;
+  };
+  return existing.filter(isFragment).map((d) => d.id);
+}
+
 class FdeDatabase extends Dexie {
   projects!: Table<Project, string>;
   docs!: Table<GeneratedDoc, string>;
@@ -50,6 +89,10 @@ class FdeDatabase extends Dexie {
   sopCategories!: Table<SopCategory, string>;
   sopLinks!: Table<SopIndustryLink, string>;
   sopVersions!: Table<SopVersion, string>;
+  // v1.2.0：模板集 / AI 模型 / 行业关联覆盖
+  templateSets!: Table<TemplateSet, string>;
+  aiModels!: Table<AiModel, string>;
+  industryOverrides!: Table<IndustryOverrideRow, string>;
 
   constructor() {
     super('fde-agent');
@@ -73,6 +116,12 @@ class FdeDatabase extends Dexie {
       sopCategories: 'id, parentId',
       sopLinks: 'id, sopId, industryId',
       sopVersions: 'id, sopId, version',
+    });
+    // v1.2.0：新增模板集 / AI 模型 / 行业关联覆盖三表（增量升级，仅声明新表）
+    this.version(4).stores({
+      templateSets: 'id',
+      aiModels: 'id',
+      industryOverrides: 'industryId',
     });
   }
 }
@@ -212,10 +261,22 @@ export class DexieAdapter implements StorageService {
   // ---- v1.1.0：SOP 模块 ----
 
   async ensureSeedSop(): Promise<void> {
-    const count = await this.db.sopDocs.count();
-    if (count > 0) return;
+    const existing = await this.db.sopDocs.toArray();
+
+    // 1) 迁移：清理 v1.1.0 遗留的「阶段碎片」脏数据（幂等，重复调用安全）。
+    const staleIds = classifyLegacyStageFragments(existing);
+    if (staleIds.length > 0) {
+      await this.db.sopDocs.bulkDelete(staleIds);
+    }
+
+    // 2) 保证 2 条完整文档种子存在（sop-med / sop-gen），缺失才写入。
     const seeds = buildSeedSops();
-    await this.db.sopDocs.bulkPut(seeds);
+    const remaining = await this.db.sopDocs.toArray();
+    const haveIds = new Set(remaining.map((d) => d.id));
+    const missing = seeds.filter((s) => !haveIds.has(s.id));
+    if (missing.length > 0) {
+      await this.db.sopDocs.bulkPut(missing);
+    }
   }
 
   async saveSop(sop: SopDoc): Promise<void> {
@@ -289,5 +350,87 @@ export class DexieAdapter implements StorageService {
     const rows = await this.db.sopVersions.where('sopId').equals(sopId).toArray();
     rows.sort((a, b) => (a.version < b.version ? 1 : -1));
     return rows;
+  }
+
+  // ---- v1.2.0：模板集（模块 B） ----
+
+  async ensureSeedTemplateSet(): Promise<void> {
+    const count = await this.db.templateSets.count();
+    if (count > 0) return;
+    const seeds = buildSeedTemplateSets();
+    await this.db.templateSets.bulkPut(seeds);
+  }
+
+  async saveTemplateSet(ts: TemplateSet): Promise<void> {
+    await this.db.templateSets.put(ts);
+  }
+
+  async getTemplateSet(id: string): Promise<TemplateSet | undefined> {
+    return this.db.templateSets.get(id);
+  }
+
+  async listTemplateSets(): Promise<TemplateSet[]> {
+    return this.db.templateSets.toArray();
+  }
+
+  async deleteTemplateSet(id: string): Promise<void> {
+    await this.db.templateSets.delete(id);
+  }
+
+  // ---- v1.2.0：AI 模型（模块 D） ----
+
+  async ensureSeedAiModel(): Promise<void> {
+    const count = await this.db.aiModels.count();
+    if (count > 0) return;
+    const seeds = buildSeedAiModels();
+    await this.db.aiModels.bulkPut(seeds);
+  }
+
+  async saveAiModel(m: AiModel): Promise<void> {
+    await this.db.aiModels.put(m);
+  }
+
+  async getAiModel(id: string): Promise<AiModel | undefined> {
+    return this.db.aiModels.get(id);
+  }
+
+  async listAiModels(): Promise<AiModel[]> {
+    return this.db.aiModels.toArray();
+  }
+
+  async deleteAiModel(id: string): Promise<void> {
+    await this.db.aiModels.delete(id);
+  }
+
+  // ---- v1.2.0：行业关联覆盖（模块 E） ----
+
+  async ensureSeedIndustryAssoc(): Promise<void> {
+    const seeds = buildSeedIndustryAssocs();
+    for (const s of seeds) {
+      const existing = await this.db.industryOverrides.get(s.industryId);
+      if (existing) continue; // 幂等：已存在则跳过，避免覆盖用户修改
+      await this.db.industryOverrides.put({ industryId: s.industryId, ...s.override });
+    }
+  }
+
+  async saveIndustryOverride(industryId: IndustryId, override: IndustryAssocOverride): Promise<void> {
+    await this.db.industryOverrides.put({ industryId, ...override });
+  }
+
+  async getIndustryOverride(industryId: IndustryId): Promise<IndustryAssocOverride | undefined> {
+    const row = await this.db.industryOverrides.get(industryId);
+    if (!row) return undefined;
+    const { industryId: _id, ...rest } = row;
+    return rest;
+  }
+
+  async listIndustryOverrides(): Promise<Record<string, IndustryAssocOverride>> {
+    const rows = await this.db.industryOverrides.toArray();
+    const map: Record<string, IndustryAssocOverride> = {};
+    for (const r of rows) {
+      const { industryId, ...rest } = r;
+      map[industryId] = rest;
+    }
+    return map;
   }
 }

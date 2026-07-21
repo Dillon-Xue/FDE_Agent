@@ -19,13 +19,16 @@ import type {
   Attachment,
   TimeWindow,
   SectionNode,
+  SopDoc,
 } from '../types';
 import { SOP_STAGES } from './sopStages';
 import { getIndustryPack, AUTO_SENSITIVE } from './industryPacks';
 import { buildDefaultCommon } from './commonContent';
+import { buildSeedSops } from './seedSop';
 import { TEMPLATES, templateIdForOutput, templateIdForInput, anchorIdForName } from './templates';
 import { DocEngine, type FillContext } from '../services/doc/DocEngine';
 import { getEffectiveIr } from '../services/template/templateResolver';
+import { storage } from '../services/storage';
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -157,13 +160,134 @@ export interface NewProjectInput {
   overview: ProjectOverview;
 }
 
-/** 融合 SOP 通用 + 行业包阶段增强 → 单阶段计划卡。 */
+/** 单阶段从 SOP 萃取的方法论（注入计划卡）。 */
+export interface StageMethodology {
+  notes: string[];
+  risks: RiskItem[];
+}
+
+/** 阶段号 → 方法论 的映射（注入计划卡用）。 */
+export type MethodologyMap = Record<number, StageMethodology>;
+
+/**
+ * 中文 / 阿拉伯数字阶段序号互转（支持 一~十、十一~十九、二十~九十九）。
+ * 用于把 SOP 标题里的「阶段一 / 阶段七 / 阶段3」映射为 1-7 的阿拉伯阶段号。
+ */
+const CN_DIGITS: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+
+function parseStageNumeral(token: string): number {
+  if (/^\d+$/.test(token)) return parseInt(token, 10);
+  if (token === '十') return 10;
+  if (token.startsWith('十')) return 10 + (CN_DIGITS[token[1] ?? ''] ?? 0);
+  if (token.endsWith('十')) return (CN_DIGITS[token[0] ?? ''] ?? 1) * 10;
+  if (token.includes('十')) {
+    const parts = token.split('十');
+    return (CN_DIGITS[parts[0] ?? ''] ?? 1) * 10 + (CN_DIGITS[parts[1] ?? ''] ?? 0);
+  }
+  return CN_DIGITS[token] ?? 0;
+}
+
+/**
+ * 从单个阶段的正文行中萃取方法论要点。
+ * - 子章节标题含「目标 / 关键任务 / 注意事项 / AI 切入 / 产出 / 要点」→ 其下列表项归为 notes；
+ * - 子章节标题含「风险」，或行内以「风险：」开头的列表项 → 归为 risks（带级别）。
+ * 同时兼容 sop-gen「- 目标：… / - 风险：…（中）」式行内标注。
+ */
+function extractStageContent(body: string[]): { notes: string[]; risks: RiskItem[] } {
+  const notes: string[] = [];
+  const risks: RiskItem[] = [];
+  let curSection = '';
+  const NOTE_SECTION = /注意事项|关键任务|目标|产出|要点|AI\s*切入/;
+  const RISK_SECTION = /风险/;
+  const NOTE_INLINE = /^(目标|关键任务|注意事项|AI\s*切入(?:点)?|产出|要点)\s*[：:]/;
+  const RISK_INLINE = /风险\s*[：:]/;
+
+  for (const raw of body) {
+    const line = raw.trim();
+    if (!line) continue;
+    const h = /^(#{2,6})\s+(.+?)\s*$/.exec(line);
+    if (h) {
+      curSection = h[2];
+      continue;
+    }
+    const bullet = /^[-*]\s+(.+)$/.exec(line) ?? /^\d+[.、)]\s+(.+)$/.exec(line);
+    if (!bullet) continue;
+    const txt = bullet[1].trim();
+    const lvlMatch = /[（(](高|中|低)[)）]\s*$/.exec(txt);
+    const level: RiskItem['level'] = lvlMatch ? (lvlMatch[1] as RiskItem['level']) : '中';
+    const isRisk = RISK_SECTION.test(curSection) || RISK_INLINE.test(txt);
+    if (isRisk) {
+      const riskText = txt.replace(/^风险\s*[：:]\s*/, '').replace(/[（(](高|中|低)[)）]\s*$/, '').trim();
+      if (riskText) risks.push({ text: riskText, level });
+    } else if (NOTE_SECTION.test(curSection) || NOTE_INLINE.test(txt)) {
+      const noteText = txt.replace(/[（(](高|中|低)[)）]\s*$/, '').trim();
+      if (noteText) notes.push(noteText);
+    }
+  }
+  return { notes, risks };
+}
+
+/**
+ * 从 SOP 文档（整篇 Markdown）萃取各阶段方法论（v1.2.0，模块 A，Bug A 修复）。
+ * 兼容两种阶段标题格式：
+ *   - 「## 3 阶段二 · 业务调研与需求诊断」（sop-gen：中文数字紧跟「阶段」）
+ *   - 「# 2 项目启动与进场准备阶段」（sop-med：章节编号 2-8 对应阶段一~七）
+ * 启发式：识别阶段标题分段，收集其下「目标 / 关键任务 / 注意事项 / 风险 / AI 切入 / 产出」
+ * 要点为 notes，风险要点为 risks；每条 notes 以「依据 SOP：<标题>」标注来源（PRD AC / 测试验收）。
+ * 用于创建项目时将行业关联 SOP 的方法论注入 7 张计划卡。
+ */
+export function extractSopMethodology(sop: SopDoc): MethodologyMap {
+  const source = `依据 SOP：${sop.title}`;
+  const lines = sop.content.split(/\r?\n/);
+  const map: MethodologyMap = {};
+
+  const headingRe = /^(#{1,6})\s+(\d+(?:\.\d+)*)\s+(.+?)\s*$/;
+  const sectionRe = /阶段\s*([一二三四五六七八九十\d]+)/; // 含「阶段一」式
+  const endsWithStage = /阶段\s*$/; // 含「…阶段」式（sop-med）
+
+  interface StageHeading { lineIdx: number; stage: number }
+  const headings: StageHeading[] = [];
+  lines.forEach((raw, i) => {
+    const line = raw.trim();
+    const m = headingRe.exec(line);
+    if (!m) return;
+    const title = m[3];
+    if (!/阶段/.test(title)) return;
+    let stage = 0;
+    const cn = sectionRe.exec(title);
+    if (cn) {
+      stage = parseStageNumeral(cn[1]);
+    } else if (endsWithStage.test(title)) {
+      stage = parseInt(m[2], 10) - 1; // sop-med：区段编号 2-8 → 阶段 1-7
+    }
+    if (stage >= 1 && stage <= 7) headings.push({ lineIdx: i, stage });
+  });
+
+  headings.forEach((h, idx) => {
+    const start = h.lineIdx + 1;
+    const end = idx + 1 < headings.length ? headings[idx + 1].lineIdx : lines.length;
+    const body = lines.slice(start, end);
+    const { notes, risks } = extractStageContent(body);
+    // 即便某阶段无萃取要点，也写入来源标注，保证「notes 含依据 SOP」成立。
+    map[h.stage] = {
+      notes: notes.length ? [source, ...notes] : [source],
+      risks,
+    };
+  });
+
+  return map;
+}
+
+/** 融合 SOP 通用 + 行业包阶段增强 → 单阶段计划卡。可选注入行业关联 SOP 的方法论。 */
 export function generatePlanCard(
   stageIdx: number,
   overview: ProjectOverview,
   pack: IndustryPack,
   currentStage: number,
   totalWeeks: number,
+  methodology?: StageMethodology,
 ): PlanCard {
   const base = SOP_STAGES[stageIdx];
   const stage = base.stage;
@@ -177,10 +301,10 @@ export function generatePlanCard(
     tasks: [],
   };
 
-  const notes = dedupe([...base.notes, ...enr.notes]);
+  const notes = dedupe([...base.notes, ...enr.notes, ...(methodology?.notes ?? [])]);
   const aiEntryPoints = dedupe([...base.aiEntryPoints, ...(enr.aiEntryPoints ?? [])]);
   const aiLimitations = dedupe([...base.aiLimitations, ...(enr.aiLimitations ?? [])]);
-  const risks: RiskItem[] = dedupeRisks([...base.risks, ...(enr.risks ?? [])]);
+  const risks: RiskItem[] = dedupeRisks([...base.risks, ...(enr.risks ?? []), ...(methodology?.risks ?? [])]);
   const archHints = dedupe([...base.archHints, ...(enr.archHints ?? [])]);
   const reportPoints = dedupe([...base.reportPoints, ...(enr.reportPoints ?? [])]);
 
@@ -236,10 +360,17 @@ export function generatePlanCard(
   };
 }
 
-/** 生成全部 7 张计划卡。 */
-export function generatePlan(input: NewProjectInput, pack: IndustryPack, currentStage = 1): PlanCard[] {
+/**
+ * 生成全部 7 张计划卡。可选注入行业关联 SOP 的方法论（methodology 来自 extractSopMethodology）。
+ */
+export function generatePlan(
+  input: NewProjectInput,
+  pack: IndustryPack,
+  currentStage = 1,
+  methodology?: MethodologyMap,
+): PlanCard[] {
   return SOP_STAGES.map((_, idx) =>
-    generatePlanCard(idx, input.overview, pack, currentStage, input.totalWeeks),
+    generatePlanCard(idx, input.overview, pack, currentStage, input.totalWeeks, methodology?.[idx + 1]),
   );
 }
 
@@ -247,10 +378,26 @@ export function generatePlan(input: NewProjectInput, pack: IndustryPack, current
 // 项目对象构造
 // ---------------------------------------------------------------------------
 
-export function createProjectFromInput(input: NewProjectInput): Project {
+/**
+ * 从行业包关联 SOP 同步萃取方法论（供 createProjectFromInput 注入计划卡）。
+ * 因 Dexie / SQLite 的 getSop 为异步，而 createProjectFromInput 需同步返回，
+ * 此处直接用内存种子 SOP（种子 SOP 必为 seed 来源，可同步获得正文）。
+ * 自定义 SOP 在创建期不注入（详情页手动重新生成时可补全）。
+ */
+function resolveMethodologyFromPack(pack: IndustryPack): MethodologyMap | undefined {
+  if (!pack.sopId) return undefined;
+  const seed = buildSeedSops().find((s) => s.id === pack.sopId);
+  if (!seed) return undefined;
+  return extractSopMethodology(seed);
+}
+
+export function createProjectFromInput(input: NewProjectInput, methodology?: MethodologyMap): Project {
   const pack = getIndustryPack(input.industryId);
   const sensitive = input.sensitive || AUTO_SENSITIVE.includes(input.industryId);
-  const stages = generatePlan(input, pack, 1);
+  // [Bug A 修复] 未显式传入方法论时，自动从行业关联 SOP 萃取并随计划卡注入；
+  // 显式传入（测试 / 复用）优先。使 extractSopMethodology 在工程链路中被实际调用。
+  const finalMethodology = methodology ?? resolveMethodologyFromPack(pack);
+  const stages = generatePlan(input, pack, 1, finalMethodology);
   const common: CommonContent = buildDefaultCommon(pack);
   const name = input.overview.client
     ? `${input.overview.client} · ${input.overview.transformGoals.slice(0, 12) || pack.name}`
@@ -274,6 +421,10 @@ export function createProjectFromInput(input: NewProjectInput): Project {
     common,
     stages,
     requirementVersion: 'V1.0.0',
+    // v1.2.0（隐藏需求②）：创建时快照行业关联配置，用于后续变更横幅比对。
+    boundModelId: pack.modelId ?? null,
+    boundSopId: pack.sopId ?? null,
+    boundTemplateSetId: pack.templateSetId ?? null,
   };
 }
 
@@ -327,6 +478,10 @@ export function createDemoProject(): Project {
     common,
     stages,
     requirementVersion: 'V1.0.0',
+    // v1.2.0（坑 #8）：demo 项目补 bound*，使变更横幅有基准。
+    boundModelId: 'aimodel-local-ollama',
+    boundSopId: 'sop-med',
+    boundTemplateSetId: 'tplset-med',
   };
 }
 
@@ -335,10 +490,15 @@ export function createDemoProject(): Project {
 // ---------------------------------------------------------------------------
 
 /**
- * 为项目生成全部阶段交付物文档（每个模板一份，共享模板仅一份实例）。
+ * 为项目生成阶段交付物文档（每个模板一份，共享模板仅一份实例）。
  * 异步调用 DocEngine（结构化直填 + AI 叙述段；AI 不可用则标红）。
+ * @param templateIds 指定子集（如行业绑定模板集的 templateIds）；缺省遍历全部 17。
  */
-export async function generateProjectDocs(project: Project, attachments: Attachment[] = []): Promise<GeneratedDoc[]> {
+export async function generateProjectDocs(
+  project: Project,
+  attachments: Attachment[] = [],
+  templateIds?: string[],
+): Promise<GeneratedDoc[]> {
   const pack = getIndustryPack(project.industryId);
   const ctx: FillContext = {
     projectId: project.projectId,
@@ -351,9 +511,10 @@ export async function generateProjectDocs(project: Project, attachments: Attachm
     ragContext: attachments.map((a) => a.originalName).join('；'),
   };
 
+  const targetTemplates = templateIds ? TEMPLATES.filter((t) => templateIds.includes(t.templateId)) : TEMPLATES;
   const docs: GeneratedDoc[] = [];
   const seen = new Set<string>();
-  for (const tpl of TEMPLATES) {
+  for (const tpl of targetTemplates) {
     if (seen.has(tpl.templateId)) continue;
     seen.add(tpl.templateId);
     ctx.stage = tpl.stages[0];

@@ -8,11 +8,13 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Box, Paper, List, ListItemButton, ListItemText, Typography, Divider } from '@mui/material';
 import TuneIcon from '@mui/icons-material/Tune';
 import DescriptionIcon from '@mui/icons-material/Description';
+import SmartToyIcon from '@mui/icons-material/SmartToy';
 import { routes } from '../../routes';
 
 /** 设置子导航项。 */
 const SUB_ITEMS = [
   { key: 'templates', label: '模板管理', to: routes.settingsTemplates, icon: <DescriptionIcon fontSize="small" /> },
+  { key: 'aiModels', label: 'AI 模型', to: routes.settingsAiModels, icon: <SmartToyIcon fontSize="small" /> },
 ];
 
 /** 设置页布局（左侧二级导航 + 右侧内容）。 */

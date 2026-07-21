@@ -35,9 +35,24 @@ import SaveIcon from '@mui/icons-material/Save';
 import HistoryIcon from '@mui/icons-material/History';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import CompareIcon from '@mui/icons-material/Compare';
+import DescriptionIcon from '@mui/icons-material/Description';
+import DownloadIcon from '@mui/icons-material/Download';
+import ArchiveIcon from '@mui/icons-material/Archive';
 import { useProjectStore } from '../store/useProjectStore';
 import { templatesForStage } from '../data/templates';
-import type { CommonContent, ProjectOverview, RequirementVersion } from '../types';
+import type { ArchivedDoc, CommonContent, ProjectOverview, RequirementVersion } from '../types';
+import { toArchivedDoc, exportSingleArchivedDoc, exportVersionDocs } from '../services/export/Exporter';
+
+/** 阶段号 → 中文名（用于文档列表展示）。 */
+const STAGE_NAMES: Record<number, string> = {
+  1: '阶段一',
+  2: '阶段二',
+  3: '阶段三',
+  4: '阶段四',
+  5: '阶段五',
+  6: '阶段六',
+  7: '阶段七',
+};
 
 /** 解析版本号 'V1.0.0' → [1, 0, 0]；格式不符回退 [1,0,0]。 */
 function parseVersion(v: string): [number, number, number] {
@@ -152,6 +167,7 @@ export function RequirementVersionsPage() {
   const loadVersions = useProjectStore((s) => s.loadVersions);
   const saveVersion = useProjectStore((s) => s.saveVersion);
   const updateProject = useProjectStore((s) => s.updateProject);
+  const loadDocs = useProjectStore((s) => s.loadDocs);
 
   const project = id ? projects.find((p) => p.projectId === id) : undefined;
   const [versions, setVersions] = useState<RequirementVersion[]>([]);
@@ -159,6 +175,8 @@ export function RequirementVersionsPage() {
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState<string | false>(false);
   const [error, setError] = useState<string | null>(null);
+  const [exportingVersion, setExportingVersion] = useState<string | null>(null);
+  const [exportingDoc, setExportingDoc] = useState<string | null>(null);
 
   // 加载该项目的全部版本（项目 requirementVersion 变化后也重新拉取）。
   useEffect(() => {
@@ -198,12 +216,17 @@ export function RequirementVersionsPage() {
         overview: JSON.parse(JSON.stringify(project.overview)) as ProjectOverview,
         common: JSON.parse(JSON.stringify(project.common)) as CommonContent,
       };
+      // 归档真实文档内容快照（v1.2.0，模块 C）：取当前项目全部已生成文档，镜像为 ArchivedDoc。
+      const liveDocs = await loadDocs(project.projectId);
+      const docsSnapshot: ArchivedDoc[] = liveDocs.map(toArchivedDoc);
+
       const v: RequirementVersion = {
         projectId: project.projectId,
         version: nextVersion,
         createdAt: new Date().toISOString(),
         snapshot,
         linkedDocs: allStageDocIds(project.projectId),
+        docsSnapshot,
         changeNote: changeNote.trim(),
       };
       await saveVersion(v);
@@ -227,6 +250,31 @@ export function RequirementVersionsPage() {
       </Paper>
     );
   }
+
+  /** 导出某版本的全部归档文档为 zip 过程文档包。 */
+  const handleExportVersion = async (v: RequirementVersion): Promise<void> => {
+    if (!v.docsSnapshot || v.docsSnapshot.length === 0) return;
+    setExportingVersion(v.version);
+    try {
+      await exportVersionDocs(project.name, v.version, project.projectId, v.docsSnapshot);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '导出版本文档失败');
+    } finally {
+      setExportingVersion(null);
+    }
+  };
+
+  /** 导出单个归档文档为 docx。 */
+  const handleExportDoc = async (ad: ArchivedDoc): Promise<void> => {
+    setExportingDoc(ad.docId);
+    try {
+      await exportSingleArchivedDoc(ad, project.projectId, project.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '导出文档失败');
+    } finally {
+      setExportingDoc(null);
+    }
+  };
 
   return (
     <Box>
@@ -405,6 +453,73 @@ export function RequirementVersionsPage() {
                       )}
                     </Grid>
                   </Grid>
+
+                  {/* v1.2.0，模块 C：归档文档快照列表 + 导出 */}
+                  <Divider sx={{ my: 1.5 }} />
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                    <Typography variant="subtitle2">归档文档快照（{v.docsSnapshot?.length ?? 0} 个）</Typography>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<ArchiveIcon />}
+                      disabled={!v.docsSnapshot || v.docsSnapshot.length === 0 || exportingVersion === v.version}
+                      onClick={() => handleExportVersion(v)}
+                    >
+                      {exportingVersion === v.version ? '导出中…' : '导出全部（zip）'}
+                    </Button>
+                  </Box>
+                  {v.docsSnapshot && v.docsSnapshot.length > 0 ? (
+                    <List dense disablePadding sx={{ mt: 1 }}>
+                      {v.docsSnapshot.map((ad) => (
+                        <ListItem
+                          key={ad.docId}
+                          disableGutters
+                          secondaryAction={
+                            <Button
+                              size="small"
+                              startIcon={<DownloadIcon />}
+                              disabled={exportingDoc === ad.docId}
+                              onClick={() => handleExportDoc(ad)}
+                            >
+                              {exportingDoc === ad.docId ? '导出中…' : '导出'}
+                            </Button>
+                          }
+                        >
+                          <ListItemText
+                            primary={
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <DescriptionIcon fontSize="small" color="action" />
+                                <span>{ad.templateName}</span>
+                                <Chip size="small" label={STAGE_NAMES[ad.stage] ?? `阶段${ad.stage}`} variant="outlined" />
+                              </Box>
+                            }
+                            secondaryTypographyProps={{ component: 'div' }}
+                            secondary={
+                              <Box sx={{ mt: 0.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <Chip
+                                  size="small"
+                                  color={ad.completion >= 1 ? 'success' : 'warning'}
+                                  label={`完成度 ${Math.round(ad.completion * 100)}%`}
+                                />
+                                <Chip
+                                  size="small"
+                                  color={ad.redFieldCount > 0 ? 'error' : 'default'}
+                                  variant="outlined"
+                                  label={`红字 ${ad.redFieldCount}`}
+                                />
+                                <Typography variant="caption" color="text.secondary">版本 {ad.version}</Typography>
+                              </Box>
+                            }
+                          />
+                        </ListItem>
+                      ))}
+                    </List>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      该版本无文档内容快照（早期版本或文档尚未生成）。
+                    </Typography>
+                  )}
+
                   {v.changeNote && (
                     <>
                       <Divider sx={{ my: 1.5 }} />

@@ -20,6 +20,9 @@ import type {
   SopIndustryLink,
   SopVersion,
   SopFilter,
+  AiModel,
+  TemplateSet,
+  IndustryAssocOverride,
 } from '../../types';
 
 export interface StorageService {
@@ -117,4 +120,41 @@ export interface StorageService {
   saveSopVersion(v: SopVersion): Promise<void>;
   /** 列出某 SOP 的版本快照（按版本倒序）。 */
   listSopVersions(sopId: string): Promise<SopVersion[]>;
+
+  // ---- v1.2.0：模板集（模块 B） ----
+
+  /** 首次启动时填充种子模板集（templateSets 为空时写入；tplset-med）。 */
+  ensureSeedTemplateSet(): Promise<void>;
+  /** 保存（新增或更新）模板集。 */
+  saveTemplateSet(ts: TemplateSet): Promise<void>;
+  /** 取单个模板集。 */
+  getTemplateSet(id: string): Promise<TemplateSet | undefined>;
+  /** 列出全部模板集。 */
+  listTemplateSets(): Promise<TemplateSet[]>;
+  /** 删除模板集。 */
+  deleteTemplateSet(id: string): Promise<void>;
+
+  // ---- v1.2.0：AI 模型（模块 D） ----
+
+  /** 首次启动时填充种子 AI 模型（aiModels 为空时写入；local + cloud）。 */
+  ensureSeedAiModel(): Promise<void>;
+  /** 保存（新增或更新）AI 模型。 */
+  saveAiModel(m: AiModel): Promise<void>;
+  /** 取单个 AI 模型。 */
+  getAiModel(id: string): Promise<AiModel | undefined>;
+  /** 列出全部 AI 模型。 */
+  listAiModels(): Promise<AiModel[]>;
+  /** 删除 AI 模型。 */
+  deleteAiModel(id: string): Promise<void>;
+
+  // ---- v1.2.0：行业关联覆盖（模块 E，内置包写 industry_overrides） ----
+
+  /** 首次启动时写入医疗 / 通用行业的种子关联覆盖（幂等）。 */
+  ensureSeedIndustryAssoc(): Promise<void>;
+  /** 保存某行业的关联覆盖（覆盖三外键）。 */
+  saveIndustryOverride(industryId: IndustryId, override: IndustryAssocOverride): Promise<void>;
+  /** 取某行业的关联覆盖（内置包可能为 undefined）。 */
+  getIndustryOverride(industryId: IndustryId): Promise<IndustryAssocOverride | undefined>;
+  /** 列出全部行业的关联覆盖（industryId → override）。 */
+  listIndustryOverrides(): Promise<Record<string, IndustryAssocOverride>>;
 }

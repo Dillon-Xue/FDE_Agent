@@ -19,6 +19,8 @@ import { useProjectStore } from './store/useProjectStore';
 import { useIndustryStore } from './store/useIndustryStore';
 import { useSopStore } from './store/useSopStore';
 import { useTemplateStore } from './store/useTemplateStore';
+import { useTemplateSetStore } from './store/useTemplateSetStore';
+import { useAiModelStore } from './store/useAiModelStore';
 import { routes, NAV_ITEMS } from './routes';
 import { DashboardPage } from './pages/DashboardPage';
 import { NewProjectWizard } from './pages/NewProjectWizard/Wizard';
@@ -32,6 +34,7 @@ import { SettingsLayout } from './pages/Settings/SettingsLayout';
 import { TemplateManagerPage } from './pages/Settings/TemplateManagerPage';
 import { TemplateEditorPage } from './pages/Settings/TemplateEditorPage';
 import { TemplateReplacePage } from './pages/Settings/TemplateReplacePage';
+import { AiModelManagerPage } from './pages/Settings/AiModelManagerPage';
 import { SopListPage } from './pages/Sop/SopListPage';
 import { SopDetailPage } from './pages/Sop/SopDetailPage';
 import { SopEditPage } from './pages/Sop/SopEditPage';
@@ -136,11 +139,14 @@ function Layout() {
         }
       });
     }
-    // 加载自定义行业包与资料缓存。
+    // 加载自定义行业包与资料缓存（内部先 ensureSeedIndustryAssoc 再合并覆盖）。
     useIndustryStore.getState().hydrate();
     // v1.1.0：加载 SOP 与用户模板覆盖缓存。
     useSopStore.getState().hydrate();
     useTemplateStore.getState().hydrate();
+    // v1.2.0：加载模板集与 AI 模型缓存（含种子）。
+    useTemplateSetStore.getState().hydrate();
+    useAiModelStore.getState().hydrate();
   }, []);
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', background: '#F8FAFC' }}>
@@ -191,6 +197,8 @@ export function App() {
           <Route path="templates" element={<TemplateManagerPage />} />
           <Route path="templates/:id/edit" element={<TemplateEditorPage />} />
           <Route path="templates/:id/replace" element={<TemplateReplacePage />} />
+          {/* v1.2.0，模块 D：AI 模型配置 */}
+          <Route path="ai-models" element={<AiModelManagerPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to={routes.dashboard} replace />} />

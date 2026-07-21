@@ -1,7 +1,7 @@
 {
   "name": "fde-agent-prototype",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "FDE Agent 桌面工具 v1.1.0（本地优先，Electron 壳 + React 渲染，无后端依赖）—— 模板管理 + SOP 模块",
   "scripts": {

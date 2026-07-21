@@ -28,6 +28,7 @@ import { routes } from '../../routes';
 import { useSopStore } from '../../store/useSopStore';
 import { listIndustryPacks } from '../../data/industryPacks';
 import { SopIndustryLink } from '../../components/sop/SopIndustryLink';
+import { useIndustryFilter } from '../../hooks/useIndustryFilter';
 import type { SopStatus } from '../../types/sop';
 
 const STATUS_LABEL: Record<SopStatus, string> = {
@@ -44,6 +45,7 @@ export function SopDetailPage() {
   const sops = useSopStore((s) => s.sops);
   const hydrate = useSopStore((s) => s.hydrate);
   const toggleFavorite = useSopStore((s) => s.toggleFavorite);
+  const industryFilter = useIndustryFilter();
 
   const [linkOpen, setLinkOpen] = useState(false);
 
@@ -90,7 +92,8 @@ export function SopDetailPage() {
       </Stack>
 
       <Stack direction="row" spacing={0.5} sx={{ mb: 2, flexWrap: 'wrap', gap: 0.5 }}>
-        {sop.tags.map((t) => (<Chip key={t} size="small" label={t} variant="outlined" />))}
+        {/* 不渲染来源标签（seed/import），用户不关心数据来源 */}
+        {sop.tags.filter((t) => t !== 'seed' && t !== 'import').map((t) => (<Chip key={t} size="small" label={t} variant="outlined" />))}
       </Stack>
 
       <Paper
@@ -120,8 +123,8 @@ export function SopDetailPage() {
               key={p.industryId}
               size="small"
               label={p.name}
-              color={p.custom ? 'secondary' : 'default'}
-              variant="outlined"
+              color={p.industryId === industryFilter ? 'primary' : p.custom ? 'secondary' : 'default'}
+              variant={p.industryId === industryFilter ? 'filled' : 'outlined'}
               onClick={() => navigate(routes.industryPacks)}
             />
           ))}

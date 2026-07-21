@@ -3,6 +3,8 @@
 // 本文件为类型主目录，v1 的 src/data/types.ts 已迁移至此。
 // ============================================================================
 
+import type { SectionNode, FieldMap } from './template';
+
 /**
  * 行业标识。内置 13 个行业包使用固定 id（medical/finance/...），
  * 自定义行业包使用用户自由输入的 id，因此此处放宽为 string 以支持任意自定义 id。
@@ -214,6 +216,15 @@ export interface Project {
   common: CommonContent;
   stages: PlanCard[];
   requirementVersion: string;
+  /**
+   * 创建时快照的行业关联配置（v1.2.0，隐藏需求②）。
+   * 由 createProjectFromInput 从 getIndustryPack(industryId) 的三外键快照得到；
+   * 其后行业配置变更不影响它。项目详情页用 industryAssocService.diffWithBound
+   * 比对当前行业配置，差异即「重新生成」横幅内容。
+   */
+  boundModelId?: string | null;
+  boundSopId?: string | null;
+  boundTemplateSetId?: string | null;
 }
 
 /** 合规校验项（行业包强约束）。 */
@@ -316,12 +327,49 @@ export interface IndustryPack {
   description?: string;
   /** 行业资料列表（内置/自定义包均可在 UI 中追加，运行时由存储层注入）。 */
   materials?: PackMaterial[];
-  /**
-   * 关联 SOP 文档 id 列表（v1.1.0 新增）。
-   * 本期仅作用于自定义行业包（可写）；内置 13 包只读，关联展示留 P2。
-   * 与 sopLinks 边表双向同步：任一端编辑都会更新本字段。
-   */
-  sopIds?: string[];
+  // —— 1:1:1 行业关联（v1.2.0，替换原 sopIds?: string[]）——
+  // 行业持有三个**可空单数**外键（宽容模式）：再次绑定同类 = 取消旧 + 关联新。
+  // 反向（模型 / SOP / 模板集 → 多行业）经对方的 industryIds 派生 / 维护。
+  /** 关联 AiModel.id（1:1，可空）。 */
+  modelId?: string;
+  /** 关联 SopDoc.id（1:1，可空）。 */
+  sopId?: string;
+  /** 关联 TemplateSet.id（1:1，可空）。 */
+  templateSetId?: string;
+}
+
+/**
+ * 行业三外键关联覆盖（v1.2.0，模块 E）。
+ * 内置包为只读聚合，其关联修改持久化于 `industry_overrides` 表（覆盖仅含三个外键）；
+ * 自定义包则直接写 `customPacks` 三外键。读取时由 `industryPacks/index.ts` 合并。
+ */
+export interface IndustryAssocOverride {
+  /** 关联 AiModel.id（覆盖值，可空）。 */
+  modelId?: string;
+  /** 关联 SopDoc.id（覆盖值，可空）。 */
+  sopId?: string;
+  /** 关联 TemplateSet.id（覆盖值，可空）。 */
+  templateSetId?: string;
+}
+
+/**
+ * 归档文档快照（v1.2.0，模块 C）：GeneratedDoc 的内容镜像（去 projectId）。
+ * 导出时由 Exporter 重建为 GeneratedDoc（补 projectId）后交给 DocRenderer.renderToDocx。
+ */
+export interface ArchivedDoc {
+  docId: string;
+  templateId: string;
+  templateName: string;
+  format: DocFormat;
+  /** 所属阶段（1-7）。 */
+  stage: number;
+  version: string;
+  sections: SectionNode[];
+  fieldMap: FieldMap;
+  /** 完成度 0-1。 */
+  completion: number;
+  /** 红字（未填）字段数量。 */
+  redFieldCount: number;
 }
 
 /** 需求版本快照（PRD §十）。 */
@@ -331,7 +379,10 @@ export interface RequirementVersion {
   version: string;
   createdAt: string;
   snapshot: { overview: ProjectOverview; common: CommonContent };
+  /** 索引（保留）：关联文档 id 列表。 */
   linkedDocs: string[];
+  /** 新增（v1.2.0，模块 C）：真实文档内容快照，使归档可回溯、可导出。 */
+  docsSnapshot?: ArchivedDoc[];
   changeNote: string;
 }
 

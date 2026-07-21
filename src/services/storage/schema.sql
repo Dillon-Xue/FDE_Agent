@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS projects (
   deleted       INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL,
   client        TEXT NOT NULL DEFAULT '',
-  requirement_version TEXT NOT NULL DEFAULT 'V1.0.0'
+  requirement_version TEXT NOT NULL DEFAULT 'V1.0.0',
+  bound_model_id     TEXT,          -- v1.2.0 模块 E：创建时快照的关联 AiModel.id
+  bound_sop_id       TEXT,          -- v1.2.0 模块 E：创建时快照的关联 SopDoc.id
+  bound_template_set_id TEXT        -- v1.2.0 模块 E：创建时快照的关联 TemplateSet.id
 );
 
 CREATE TABLE IF NOT EXISTS stages (
@@ -58,6 +61,7 @@ CREATE TABLE IF NOT EXISTS requirement_versions (
   snapshot_json TEXT NOT NULL,
   linked_docs_json TEXT NOT NULL,
   change_note TEXT NOT NULL DEFAULT '',
+  docs_snapshot_json TEXT,      -- v1.2.0 模块 C：ArchivedDoc[] JSON（真实文档内容快照）
   PRIMARY KEY (project_id, version)
 );
 
@@ -82,7 +86,26 @@ CREATE TABLE IF NOT EXISTS knowledge (
 
 CREATE TABLE IF NOT EXISTS industry_overrides (
   industry_id TEXT PRIMARY KEY,
-  override_json TEXT NOT NULL
+  override_json TEXT NOT NULL        -- v1.2.0 模块 E：{ modelId, sopId, templateSetId } JSON
+);
+
+-- v1.2.0：AI 模型配置（模块 D）
+CREATE TABLE IF NOT EXISTS ai_models (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  type        TEXT NOT NULL,          -- 'cloud' | 'local'
+  base_url    TEXT NOT NULL,
+  model_name  TEXT NOT NULL,
+  api_key     TEXT,                   -- 明文（原型阶段，prod 由主进程保管）
+  note        TEXT
+);
+
+-- v1.2.0：模板集（模块 B）
+CREATE TABLE IF NOT EXISTS template_sets (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  template_ids_json TEXT NOT NULL,    -- string[] JSON（tpl-01 ~ tpl-17 子集）
+  industry_ids_json  TEXT NOT NULL    -- string[] JSON（反向：关联本集的行业）
 );
 
 CREATE TABLE IF NOT EXISTS settings (

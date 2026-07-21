@@ -20,6 +20,9 @@ import type {
   SopIndustryLink,
   SopVersion,
   SopFilter,
+  AiModel,
+  TemplateSet,
+  IndustryAssocOverride,
 } from '../../types';
 import type { StorageService } from './StorageService';
 
@@ -164,6 +167,57 @@ export class SqliteAdapter implements StorageService {
     this.notImplemented();
   }
   async listSopVersions(_sopId: string): Promise<SopVersion[]> {
+    return this.notImplemented();
+  }
+
+  // ---- v1.2.0：模板集（模块 B，prod 桩，接入 Electron 时补全） ----
+
+  async ensureSeedTemplateSet(): Promise<void> {
+    this.notImplemented();
+  }
+  async saveTemplateSet(_ts: TemplateSet): Promise<void> {
+    this.notImplemented();
+  }
+  async getTemplateSet(_id: string): Promise<TemplateSet | undefined> {
+    return this.notImplemented();
+  }
+  async listTemplateSets(): Promise<TemplateSet[]> {
+    return this.notImplemented();
+  }
+  async deleteTemplateSet(_id: string): Promise<void> {
+    this.notImplemented();
+  }
+
+  // ---- v1.2.0：AI 模型（模块 D，prod 桩，接入 Electron 时补全） ----
+
+  async ensureSeedAiModel(): Promise<void> {
+    this.notImplemented();
+  }
+  async saveAiModel(_m: AiModel): Promise<void> {
+    this.notImplemented();
+  }
+  async getAiModel(_id: string): Promise<AiModel | undefined> {
+    return this.notImplemented();
+  }
+  async listAiModels(): Promise<AiModel[]> {
+    return this.notImplemented();
+  }
+  async deleteAiModel(_id: string): Promise<void> {
+    this.notImplemented();
+  }
+
+  // ---- v1.2.0：行业关联覆盖（模块 E，prod 桩，接入 Electron 时补全） ----
+
+  async ensureSeedIndustryAssoc(): Promise<void> {
+    this.notImplemented();
+  }
+  async saveIndustryOverride(_industryId: IndustryId, _override: IndustryAssocOverride): Promise<void> {
+    this.notImplemented();
+  }
+  async getIndustryOverride(_industryId: IndustryId): Promise<IndustryAssocOverride | undefined> {
+    return this.notImplemented();
+  }
+  async listIndustryOverrides(): Promise<Record<string, IndustryAssocOverride>> {
     return this.notImplemented();
   }
 }
