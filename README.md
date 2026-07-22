@@ -108,29 +108,145 @@ B 端项目的需求经常变来变去，有时甚至回到最初方案。传统
 
 ---
 
-## 六、技术栈
+## 六、系统架构
 
-| 层 | 技术 | 用途 |
-|----|------|------|
-| 构建 | Vite 5 | 开发服务器 / 生产构建 |
-| 框架 | React 18 + TypeScript 5 | 组件化 UI + 类型安全 |
-| UI | MUI v5.16.7 | Material Design 组件 |
-| 样式 | Tailwind CSS v3（preflight:false） | 原子化样式，与 MUI 共存 |
-| 状态 | Zustand | 轻量全局状态 |
-| 存储 | Dexie（IndexedDB） | 本地持久化 |
-| 文档 | 自研 DocEngine / Exporter | 模板填充、docx 生成与导出 |
-| 路由 | React Router v6 | SPA 导航 |
+```
+┌──────────────────────────────────────────────────────────┐
+│                      App.tsx（应用壳）                      │
+│  Rail（侧边导航）  +  TopBar（版本号 / AI 模式）  +  Outlet │
+└───────────────────────────────┬──────────────────────────┘
+                                 │
+        ┌────────────────────────┼────────────────────────┐
+        ▼                        ▼                         ▼
+  DashboardPage           ProjectDetailPage         IndustryPacksPage
+  （工作台 / 项目列表）     （项目详情 / 7 阶段）         （行业管理）
+        │                        │
+        ▼                        ▼
+  NewProjectWizard         DocEditorPage ──► DocEditor / DocEngine / TemplateLoader
+  （新建向导）              （文档编辑器）
+                                 │
+                    ┌────────────┴─────────────┐
+                    ▼                          ▼
+              downstreamAnalyzer          planGenerator
+              （跨阶段影响分析）          （计划卡 / 文档 ID / 时间窗）
+                    │                          │
+        ┌───────────┴──────┐      ┌────────────┴────────────┐
+        ▼                  ▼      ▼                         ▼
+   templates(17)     sopStages(7)   industryPacks(13+)    useProjectStore(Dexie)
+```
+
+分层职责：
+
+- **类型层 `types/`**：领域模型（Project / PlanCard / IOItem / IndustryPack / GeneratedDoc 等）与模板 IR（SectionNode / TemplateIR）。
+- **数据层 `data/`**：纯函数、无状态的核心逻辑 —— `templates.ts`（17 模板）、`sopStages.ts`（7 阶段）、`planGenerator.ts`（计划与文档生成）、`downstreamAnalyzer.ts`（联动分析）、`industryPacks/`（行业包）。
+- **服务层 `services/`**：`doc/`（DocEngine 填充引擎、模板解析 / 渲染 / docx 桥接）、`storage/`（Dexie 主力适配 + SQLite 占位）、`ai/`（云端 / 本地 Provider）、`export|import`（导入导出）。
+- **状态层 `store/`**：Zustand 管理项目 / 行业包 / SOP / 模板 / 设置，并由 Dexie 持久化。
+- **UI 层 `components/` + `pages/`**：看板、文档编辑、工作台、向导等组件与路由级页面。
+
+完整模块职责与数据模型关系，见仓库内 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ---
 
-## 七、快速开始
+## 七、目录结构
+
+```
+prototype/
+├── src/
+│   ├── App.tsx                  # 应用入口：Layout(Rail+TopBar)+路由表
+│   ├── main.tsx                 # React 挂载
+│   ├── theme.ts                 # MUI 主题
+│   ├── routes.tsx               # 路由构造 + 导航项
+│   ├── types/                   # 领域模型与模板 IR
+│   │   ├── domain.ts            # Project/PlanCard/IOItem/IndustryPack/GeneratedDoc 等
+│   │   ├── template.ts          # SectionNode / TemplateIR / SopTemplate
+│   │   ├── ai.ts                # AiMode / AiProviderConfig
+│   │   └── index.ts
+│   ├── data/                    # 纯函数核心逻辑
+│   │   ├── templates.ts         # 17 个 SOP 模板(fallbackIr)+映射常量
+│   │   ├── sopStages.ts         # 7 阶段定义(keyRoles/durationWeight)
+│   │   ├── planGenerator.ts     # 计划生成/makeDocId/parseDocId/时间窗
+│   │   ├── commonContent.ts     # 项目级公共内容
+│   │   ├── downstreamAnalyzer.ts# 跨阶段影响分析
+│   │   └── industryPacks/       # 13 内置 + 自定义（index 聚合）
+│   ├── services/
+│   │   ├── doc/                 # DocEngine/TemplateLoader/Parser/Renderer/Docx*
+│   │   ├── storage/             # StorageService/DexieAdapter/SqliteAdapter
+│   │   ├── ai/                  # AIProvider/Manager/Cloud/LocalOllama/config
+│   │   ├── export/Exporter.ts
+│   │   └── import/Importer.ts
+│   ├── store/                   # Zustand：useProjectStore/useIndustryStore/useSopStore/useTemplateStore/...
+│   ├── components/
+│   │   ├── common/              # AiModeChip/RedField/RiskLight/StatusBadge
+│   │   ├── kanban/              # PlanCard/StageCard/StageFlow/StageIOEditor/DownstreamCheckDialog
+│   │   ├── doc/                 # DocEditor/TemplateIO
+│   │   ├── workbench/           # StatsCards/FilterBar/ProjectGrid/ProjectCard/BatchBar
+│   │   └── wizard/              # OverviewForm/IndustryPicker/ImportDropzone
+│   ├── pages/                   # Dashboard/ProjectDetail/DocEditor/IndustryPacks/CommonContent/…
+│   └── __tests__/               # 测试（setup/regression/docEngine/commonContent/…）
+├── electron/                    # Electron 桌面壳（待打包）
+├── docs/                        # 文档资源
+├── index.html / package.json / vite.config.ts / tailwind.config.js / tsconfig*.json / vitest.config.ts
+```
+
+---
+
+## 八、路由表
+
+| 路径 | 页面 | 说明 |
+|------|------|------|
+| `/dashboard` | DashboardPage | 工作台首页 / 项目列表 |
+| `/projects/new` | NewProjectWizard | 新建项目向导 |
+| `/projects/:id` | ProjectDetailPage | 项目详情（7 阶段看板） |
+| `/projects/:id/stage/:n` | StageCardPage | 单阶段视图 |
+| `/projects/:id/doc/:docId` | DocEditorPage | 文档编辑器 |
+| `/projects/:id/common` | CommonContentPage | 公共内容管理 |
+| `/projects/:id/versions` | RequirementVersionsPage | 需求版本管理 |
+| `/industry-packs` | IndustryPacksPage | 行业管理（含 SOP 关联） |
+| `/sop` | SopListPage | SOP 列表 |
+| `/sop/new` | SopEditPage | 新建 SOP |
+| `/sop/:id` | SopDetailPage | SOP 详情（Markdown 渲染） |
+| `/sop/:id/edit` | SopEditPage | 编辑 SOP |
+| `/settings` | SettingsLayout | 设置（模板管理入口） |
+| `/settings/templates` | TemplateManagerPage | 模板管理（左侧树 + 右侧详情） |
+| `/settings/templates/:id/edit` | TemplateEditorPage | 可视化编辑模板 IR |
+| `/settings/templates/:id/replace` | TemplateReplacePage | docx 替换模板 |
+
+---
+
+## 九、17 个 SOP 过程文档模板总览
+
+| ID | 名称 | 格式 | 适用阶段 |
+|----|------|------|---------|
+| tpl-01 | 项目启动计划书 | docx | 阶段1 |
+| tpl-02 | 业务调研报告 | docx | 阶段2 |
+| tpl-03 | 需求规格说明书(PRD) | docx | 阶段2 |
+| tpl-04 | 项目范围确认书 | docx | 阶段2 |
+| tpl-05 | 概要设计文档 | docx | 阶段3 |
+| tpl-06 | 接口文档 | docx | 阶段3 |
+| tpl-07 | 部署方案说明书 | docx | 阶段3 |
+| tpl-08 | 部署与运维手册 | docx | 阶段4 |
+| tpl-09 | 部署验收报告 | docx | 阶段4 |
+| tpl-10 | 版本规格说明书 | xlsx(5 sheet) | 阶段5 |
+| tpl-11 | 测试报告 | docx | 阶段5 |
+| tpl-12 | 交付验收测试用例 | xlsx(3 sheet) | 阶段5/6 |
+| tpl-13 | 项目宣讲与培训材料 | pptx(12 页) | 阶段6 |
+| tpl-14 | 项目验收报告 | docx | 阶段6 |
+| tpl-15 | 系统运行效果评估报告 | docx | 阶段7 |
+| tpl-16 | 项目复盘报告 | pptx(12 页) | 阶段7 |
+| tpl-17 | 项目风险与问题跟踪表 | xlsx(5 表) | 阶段1/5 |
+
+所有 `fallbackIr` 均 1:1 对应本地真实模板文件（基准校验 `real_template_outlines.txt`）。
+
+---
+
+## 十、如何使用
 
 环境要求 Node 22.x。
 
 ```bash
 npm install
 npm run dev      # 本地开发预览
-npm run build    # 生产构建到 dist/
+npm run build    # 生产构建到 dist/（tsc -b && vite build）
 npm run test     # 单元测试（vitest，19 文件 / 100+ 用例）
 ```
 
@@ -140,23 +256,35 @@ npm run test     # 单元测试（vitest，19 文件 / 100+ 用例）
 | 生产构建 | `npm run build` | 0 errors |
 | 单元测试 | `npx vitest run` | 全绿 |
 
----
+> 提示：`tsc --noEmit` 比 `tsc -b` 宽松，交付前务必跑 `npm run build`。
 
-## 八、主要页面
+### 首次使用建议
 
-| 路径 | 页面 | 说明 |
-|------|------|------|
-| `/dashboard` | DashboardPage | 工作台首页 / 项目列表 |
-| `/projects/new` | NewProjectWizard | 新建项目向导 |
-| `/projects/:id` | ProjectDetailPage | 项目详情（7 阶段看板） |
-| `/projects/:id/doc/:docId` | DocEditorPage | 在线文档编辑器 |
-| `/industry-packs` | IndustryPacksPage | 行业管理（含模型/SOP/模板集关联） |
-| `/sop` | SopListPage | SOP 列表与管理 |
-| `/settings/templates` | TemplateManagerPage | 模板管理（左侧树 + 右侧详情） |
+1. 进入「行业」页，查看内置行业或新建自定义行业；
+2. 为行业关联 AI 模型、SOP 和模板集；
+3. 进入「新建项目」，选择行业并填写商机资料；
+4. 系统自动生成 7 阶段计划与各阶段输出物；
+5. 在项目详情页查看、编辑、导出文档；
+6. 需求变更时，在版本管理页提交变更，系统自动快照历史文档。
 
 ---
 
-## 九、版本与许可证
+## 十一、待实现功能
 
-- 当前发布 tag：**v1.2.0**
-- 许可证：内部项目，仅供团队使用
+| 功能 | 状态 |
+|------|------|
+| 知识库 → SOP 模块 | v1.2.0 已实现（Markdown SOP + 双向关联 + 删除检查） |
+| 设置 → 模板管理 | v1.2.0 已实现（左侧树 + 右侧详情 / 批量导入 / docx 替换 / 还原） |
+| 行业管理删除 | v1.2.0 已实现（内置行业隐藏 + 自定义行业删除 + 未结束项目检查） |
+| 独立 `/import` 路由 | v1.1.0 已移除（导入能力保留在向导与 SOP 导入对话框） |
+| Electron 桌面打包 | 未开始 |
+| LLM 真实接入 | 引擎与接口就绪（Cloud / LocalOllama；医疗 / 金融默认强制本地模型） |
+| 跨阶段联动「修改」闭环 | MVP（跳转详情页，待补自动预填） |
+| 单元测试覆盖扩充 | v1.2.0 已达 19 文件 / 100+ 用例 |
+
+---
+
+## 十二、版本与许可证
+
+- 当前发布 tag：**v1.2.0**（应用内部版本号 1.2.0）。
+- 许可证：内部项目，仅供团队使用。
