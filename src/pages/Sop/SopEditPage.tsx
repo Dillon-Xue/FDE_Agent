@@ -1,6 +1,6 @@
 // ============================================================================
 // SopEditPage —— 新建 / 编辑 SOP（v1.1.0，SOP 模块）
-// 表单：标题 / 分类（可新建）/ Markdown 正文 / 标签 / 状态。
+// 表单：标题 / Markdown 正文 / 关联行业。
 // 保存经 useSopStore.upsertSop（自动维护 version 与历史快照）。
 // ============================================================================
 
@@ -13,46 +13,39 @@ import {
   Button,
   Stack,
   TextField,
-  MenuItem,
   Chip,
-  Divider,
   CircularProgress,
   Snackbar,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Checkbox,
+  ListItemText,
+  OutlinedInput,
+  FormHelperText,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveIcon from '@mui/icons-material/Save';
 import { routes } from '../../routes';
 import { useSopStore } from '../../store/useSopStore';
 import { SopEditor } from '../../components/sop/SopEditor';
-import type { SopStatus } from '../../types/sop';
-
-const STATUS_OPTIONS: { value: SopStatus; label: string }[] = [
-  { value: 'draft', label: '草稿' },
-  { value: 'review', label: '评审中' },
-  { value: 'published', label: '已发布' },
-  { value: 'archived', label: '已归档' },
-];
-
-function uid(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
+import { listIndustryPacks } from '../../data/industryPacks';
+import { getAssoc } from '../../services/industryAssocService';
 
 /** 新建 / 编辑 SOP 页。 */
 export function SopEditPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const sops = useSopStore((s) => s.sops);
-  const categories = useSopStore((s) => s.categories);
   const hydrate = useSopStore((s) => s.hydrate);
   const upsertSop = useSopStore((s) => s.upsertSop);
-  const saveCategory = useSopStore((s) => s.saveCategory);
+  const linkIndustry = useSopStore((s) => s.linkIndustry);
+  const unlinkIndustry = useSopStore((s) => s.unlinkIndustry);
 
   const [title, setTitle] = useState('');
-  const [categoryId, setCategoryId] = useState<string>('');
-  const [status, setStatus] = useState<SopStatus>('draft');
-  const [tagsText, setTagsText] = useState('');
   const [content, setContent] = useState('');
-  const [newCat, setNewCat] = useState('');
+  const [linkedIndustryIds, setLinkedIndustryIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState('');
@@ -66,10 +59,8 @@ export function SopEditPage() {
       const sop = useSopStore.getState().sops.find((s) => s.id === id);
       if (sop) {
         setTitle(sop.title);
-        setCategoryId(sop.categoryId ?? '');
-        setStatus(sop.status);
-        setTagsText(sop.tags.join('、'));
         setContent(sop.content);
+        setLinkedIndustryIds(sop.industryIds ?? []);
       }
     }
     setReady(true);
@@ -82,27 +73,57 @@ export function SopEditPage() {
       return;
     }
     setBusy(true);
-    const tags = tagsText.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean);
     const created = await upsertSop({
       id,
       title: title.trim(),
-      categoryId: categoryId || undefined,
       content,
-      tags,
-      status,
       source: id ? undefined : 'user',
+      industryIds: id ? undefined : linkedIndustryIds,
     });
     setBusy(false);
     setToast('已保存');
     navigate(routes.sopDetail(created.id));
   };
 
-  const handleCreateCategory = async () => {
-    if (!newCat.trim()) return;
-    const c = { id: `cat-${uid('c')}`, name: newCat.trim() };
-    await saveCategory(c);
-    setCategoryId(c.id);
-    setNewCat('');
+  const industries = listIndustryPacks();
+
+  const handleIndustryChange = async (value: string[]) => {
+    if (!id) {
+      // 新建 SOP：仅更新本地状态，保存时通过 upsertSop 写入 industryIds
+      setLinkedIndustryIds(value);
+      return;
+    }
+    const prev = new Set(linkedIndustryIds);
+    const next = new Set(value);
+    const added = Array.from(next).filter((x) => !prev.has(x));
+    const removed = Array.from(prev).filter((x) => !next.has(x));
+
+    // 新增行业前校验：若该行业已关联其他 SOP，则阻止。
+    for (const industryId of added) {
+      const assoc = getAssoc(industryId);
+      if (assoc.sopId && assoc.sopId !== id) {
+        const otherSop = sops.find((s) => s.id === assoc.sopId);
+        setToast(`行业「${industries.find((p) => p.industryId === industryId)?.name ?? industryId}」已关联 SOP「${otherSop?.title ?? assoc.sopId}」，请先取消其原关联。`);
+        return;
+      }
+    }
+
+    setLinkedIndustryIds(value);
+    for (const industryId of added) {
+      try {
+        await linkIndustry(id, industryId);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : '关联行业失败');
+        setLinkedIndustryIds((prevIds) => prevIds.filter((x) => x !== industryId));
+      }
+    }
+    for (const industryId of removed) {
+      try {
+        await unlinkIndustry(id, industryId);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : '取消关联失败');
+      }
+    }
   };
 
   if (!ready) {
@@ -125,62 +146,39 @@ export function SopEditPage() {
       </Stack>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-        <Stack spacing={2} sx={{ mb: 2 }}>
-          <TextField label="标题" required fullWidth value={title} onChange={(e) => setTitle(e.target.value)} />
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField
-              select
-              label="分类"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              sx={{ minWidth: 200 }}
-            >
-              <MenuItem value="">未分类</MenuItem>
-              {categories.map((c) => (<MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>))}
-            </TextField>
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flex: 1 }}>
-              <TextField
-                label="新建分类"
-                size="small"
-                value={newCat}
-                onChange={(e) => setNewCat(e.target.value)}
-                placeholder="输入分类名后点 +"
-                sx={{ flex: 1 }}
-              />
-              <Button variant="outlined" size="small" onClick={handleCreateCategory} disabled={!newCat.trim()}>+</Button>
-            </Box>
-            <TextField
-              select
-              label="状态"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as SopStatus)}
-              sx={{ minWidth: 160 }}
-            >
-              {STATUS_OPTIONS.map((o) => (<MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>))}
-            </TextField>
-          </Stack>
-          <Box>
-            <TextField
-              label="标签（顿号 / 逗号 / 空格分隔）"
-              fullWidth
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="如：审批、安全、阶段3"
-            />
-            <Box sx={{ mt: 0.5, display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-              {tagsText.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean).map((t) => (
-                <Chip key={t} size="small" label={t} variant="outlined" />
-              ))}
-            </Box>
-          </Box>
-        </Stack>
+        <TextField label="标题" required fullWidth value={title} onChange={(e) => setTitle(e.target.value)} sx={{ mb: 2 }} />
+        <FormControl fullWidth>
+          <InputLabel id="sop-industry-label">关联行业</InputLabel>
+          <Select
+            labelId="sop-industry-label"
+            multiple
+            value={linkedIndustryIds}
+            onChange={(e) => handleIndustryChange(e.target.value as string[])}
+            input={<OutlinedInput label="关联行业" />}
+            renderValue={(selected) => (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                {selected.length === 0 && <Typography variant="body2" color="text.secondary">未选择</Typography>}
+                {selected.map((industryId) => {
+                  const p = industries.find((x) => x.industryId === industryId);
+                  return <Chip key={industryId} size="small" label={p?.name ?? industryId} />;
+                })}
+              </Box>
+            )}
+          >
+            {industries.map((p) => (
+              <MenuItem key={p.industryId} value={p.industryId}>
+                <Checkbox checked={linkedIndustryIds.includes(p.industryId)} />
+                <ListItemText primary={p.name} secondary={p.custom ? '自定义' : '内置'} />
+              </MenuItem>
+            ))}
+          </Select>
+          <FormHelperText>可多选；若行业已关联其他 SOP，需先取消其原关联</FormHelperText>
+        </FormControl>
       </Paper>
-
-      <Divider sx={{ mb: 2 }} />
 
       <SopEditor value={content} onChange={setContent} />
 
-      <Snackbar open={!!toast} autoHideDuration={1500} onClose={() => setToast('')} message={toast} />
+      <Snackbar open={!!toast} autoHideDuration={2500} onClose={() => setToast('')} message={toast} />
     </Box>
   );
 }

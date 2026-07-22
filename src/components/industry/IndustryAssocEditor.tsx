@@ -54,10 +54,12 @@ export function IndustryAssocEditor({
   const [sopId, setSopId] = useState<string>(NO_ASSOC);
   const [templateSetId, setTemplateSetId] = useState<string>(NO_ASSOC);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   // 打开时：确保各实体已加载，并以当前关联初始化下拉。
   useEffect(() => {
     if (!open) return;
+    setError('');
     void refreshAiModels();
     void refreshSops();
     void refreshTemplateSets();
@@ -75,17 +77,28 @@ export function IndustryAssocEditor({
 
   const handleSave = async () => {
     setBusy(true);
+    setError('');
     try {
+      const before = getAssoc(industryId);
+      const nextSopId = sopId || null;
+      // UI 层约束：行业已关联 SOP A 时，必须先到「不关联」取消后，再关联 SOP B。
+      if (before.sopId && nextSopId && before.sopId !== nextSopId) {
+        setError('该行业已关联其他 SOP，请先选择「不关联」取消当前 SOP，再保存新 SOP。');
+        setBusy(false);
+        return;
+      }
       // 全部字段显式给出：有值=关联，空串=取消关联（null）。
       await setAssoc(industryId, {
         modelId: modelId || null,
-        sopId: sopId || null,
+        sopId: nextSopId,
         templateSetId: templateSetId || null,
       });
       // 刷新受影响的仓库：反向 industryIds 变更需同步到各实体列表。
       await Promise.all([refreshAiModels(), refreshSops(), refreshTemplateSets()]);
       bumpIndustry();
       onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败');
     } finally {
       setBusy(false);
     }
@@ -98,14 +111,17 @@ export function IndustryAssocEditor({
       <DialogTitle>
         管理「{label}」的行业关联
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-          行业 → 模型 / SOP / 模板集 均为 1:1，重新选择将自动覆盖旧关联。
+          行业 → 模型 / SOP / 模板集 均为 1:1；SOP 需先取消关联才能更换。
         </Typography>
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2.5} sx={{ mt: 0.5 }}>
           <Alert severity="info" sx={{ mb: 0.5 }}>
             关联即生效，并双向同步目标实体的「行业标签」。三大关联相互独立，可任意组合。
+            注意：行业已关联 SOP 时，需先取消原 SOP 才能关联新 SOP。
           </Alert>
+
+          {error && <Alert severity="error">{error}</Alert>}
 
           <FormControl fullWidth size="small">
             <InputLabel id="assoc-model-label">AI 模型</InputLabel>

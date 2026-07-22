@@ -29,6 +29,13 @@ import { TEMPLATES, templateIdForOutput, templateIdForInput, anchorIdForName } f
 import { DocEngine, type FillContext } from '../services/doc/DocEngine';
 import { getEffectiveIr } from '../services/template/templateResolver';
 import { storage } from '../services/storage';
+import {
+  generateAiEnrichment,
+  mergeAiEnrichmentIntoPlan,
+  mergeAiEnrichmentIntoCommon,
+  type AiPlanContext,
+} from '../services/ai/aiPlanService';
+import { getAssoc } from '../services/industryAssocService';
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -428,6 +435,42 @@ export function createProjectFromInput(input: NewProjectInput, methodology?: Met
   };
 }
 
+/**
+ * AI 增强版项目创建：在规则骨架基础上，调用行业关联大模型生成深度内容。
+ * 若行业未配置模型或 AI 调用失败，自动降级为规则版 createProjectFromInput。
+ */
+export async function createProjectFromInputAiEnhanced(
+  input: NewProjectInput,
+  methodology?: MethodologyMap,
+): Promise<Project> {
+  const project = createProjectFromInput(input, methodology);
+  const assoc = getAssoc(input.industryId);
+  const sop = assoc.sopId ? await storage.getSop(assoc.sopId) : undefined;
+  const templateSet = assoc.templateSetId ? await storage.getTemplateSet(assoc.templateSetId) : undefined;
+  const templateNames = templateSet
+    ? templateSet.templateIds
+        .map((id) => TEMPLATES.find((t) => t.templateId === id)?.name)
+        .filter(Boolean) as string[]
+    : undefined;
+
+  const ctx: AiPlanContext = {
+    industryId: input.industryId,
+    overview: input.overview,
+    sensitive: project.sensitive,
+    totalWeeks: input.totalWeeks,
+    sop,
+    templateNames,
+  };
+
+  const enrichment = await generateAiEnrichment(ctx);
+  if (enrichment) {
+    project.stages = mergeAiEnrichmentIntoPlan(project.stages, enrichment);
+    project.common = mergeAiEnrichmentIntoCommon(project.common, enrichment);
+  }
+
+  return project;
+}
+
 /** 预置 demo 项目：市医院 AI 智能问诊辅助（医疗·敏感·8周·120万）。 */
 export function createDemoProject(): Project {
   const pack = getIndustryPack('medical');
@@ -507,6 +550,7 @@ export async function generateProjectDocs(
     pack,
     stage: 1,
     aiMode: project.aiMode,
+    sensitive: project.sensitive,
     attachments,
     ragContext: attachments.map((a) => a.originalName).join('；'),
   };
@@ -604,6 +648,7 @@ export async function buildStageDoc(
     pack,
     stage: tpl.stages[0],
     aiMode: project.aiMode,
+    sensitive: project.sensitive,
     attachments,
     ragContext: attachments.map((a) => a.originalName).join('；'),
   };

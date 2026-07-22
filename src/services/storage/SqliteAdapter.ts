@@ -103,6 +103,9 @@ export class SqliteAdapter implements StorageService {
   async getCustomPack(_id: IndustryId): Promise<IndustryPack | undefined> {
     return this.notImplemented();
   }
+  async deleteCustomPack(_id: IndustryId): Promise<void> {
+    this.notImplemented();
+  }
   async savePackMaterial(_m: PackMaterial): Promise<void> {
     this.notImplemented();
   }

@@ -22,7 +22,7 @@ import SaveIcon from '@mui/icons-material/Save';
 import { getTemplate } from '../../data/templates';
 import { routes } from '../../routes';
 import { useTemplateStore } from '../../store/useTemplateStore';
-import { IRNodeEditor } from '../../components/template/IRNodeEditor';
+import { TemplateDocEditor } from '../../components/template/TemplateDocEditor';
 import type { TemplateIR, DocFormat } from '../../types/template';
 
 /** 模板可视化编辑页。 */
@@ -124,9 +124,24 @@ export function TemplateEditorPage() {
 
       <Divider sx={{ mb: 2 }} />
 
-      <Paper variant="outlined" sx={{ p: 2, maxHeight: '68vh', overflowY: 'auto' }}>
-        <IRNodeEditor nodes={ir.sections} onChange={(sections) => setIr({ ...ir, sections })} />
-      </Paper>
+      <Box sx={{ overflowY: 'auto', maxHeight: 'calc(100vh - 220px)', pb: 2 }}>
+        <Paper
+          elevation={3}
+          sx={{
+            maxWidth: 900,
+            minHeight: 800,
+            mx: 'auto',
+            p: { xs: 2, sm: 4, md: 6 },
+            bgcolor: '#FFFFFF',
+            borderRadius: 1,
+          }}
+        >
+          <Typography variant="h4" fontWeight={700} sx={{ mb: 4, textAlign: 'center' }}>
+            {ir.title || name}
+          </Typography>
+          <TemplateDocEditor nodes={ir.sections} onChange={(sections) => setIr({ ...ir, sections })} />
+        </Paper>
+      </Box>
 
       <Snackbar open={!!toast} autoHideDuration={1500} onClose={() => setToast('')} message={toast} />
     </Box>

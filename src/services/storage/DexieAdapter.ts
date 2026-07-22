@@ -223,6 +223,15 @@ export class DexieAdapter implements StorageService {
     return this.db.customPacks.get(id);
   }
 
+  async deleteCustomPack(id: IndustryId): Promise<void> {
+    await this.db.customPacks.delete(id);
+    // 级联删除该行业的资料
+    const materials = await this.db.packMaterials.where('industryId').equals(id).toArray();
+    await this.db.packMaterials.bulkDelete(materials.map((m) => m.id));
+    // 级联删除该行业的关联覆盖（内置包不会调用此方法）
+    await this.db.industryOverrides.delete(id);
+  }
+
   async savePackMaterial(m: PackMaterial): Promise<void> {
     await this.db.packMaterials.put(m);
   }

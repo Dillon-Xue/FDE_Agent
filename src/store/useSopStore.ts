@@ -31,8 +31,8 @@ export interface UpsertSopInput {
   title: string;
   categoryId?: string;
   content: string;
-  tags: string[];
-  status: SopStatus;
+  tags?: string[];
+  status?: SopStatus;
   favorite?: boolean;
   industryIds?: string[];
   source?: SopDoc['source'];
@@ -97,8 +97,8 @@ export const useSopStore = create<SopState>((set, get) => ({
         id: input.id,
         title: input.title,
         content: input.content,
-        tags: input.tags,
-        status: input.status,
+        tags: input.tags ?? [],
+        status: input.status ?? 'draft',
         favorite: false,
         industryIds: [],
         source: input.source ?? 'user',
@@ -122,8 +122,8 @@ export const useSopStore = create<SopState>((set, get) => ({
         title: input.title,
         categoryId: input.categoryId,
         content: input.content,
-        tags: input.tags,
-        status: input.status,
+        tags: input.tags ?? prev?.tags ?? [],
+        status: input.status ?? prev?.status ?? 'draft',
         favorite: input.favorite ?? prev?.favorite ?? false,
         industryIds: input.industryIds ?? prev?.industryIds ?? [],
         source: input.source ?? prev?.source ?? 'user',
@@ -140,8 +140,8 @@ export const useSopStore = create<SopState>((set, get) => ({
       title: input.title,
       categoryId: input.categoryId,
       content: input.content,
-      tags: input.tags,
-      status: input.status,
+      tags: input.tags ?? [],
+      status: input.status ?? 'draft',
       favorite: input.favorite ?? false,
       industryIds: input.industryIds ?? [],
       source: input.source ?? 'user',
@@ -155,6 +155,21 @@ export const useSopStore = create<SopState>((set, get) => ({
   },
 
   deleteSop: async (id) => {
+    // v1.2.0：删除 SOP 前检查是否存在引用它的未结束项目。
+    const projects = await storage.listProjects();
+    const active = projects.filter((p) => p.boundSopId === id && p.status !== 'completed');
+    if (active.length > 0) {
+      throw new Error(
+        `该 SOP 已被 ${active.length} 个未结束项目引用，无法删除。请先将相关项目归档或删除。`,
+      );
+    }
+
+    // 先取消所有行业关联，再删除 SOP 本体与关联边。
+    const links = await storage.listSopLinks(id);
+    for (const link of links) {
+      await get().unlinkIndustry(id, link.industryId);
+    }
+
     await storage.deleteSop(id);
     await get().refresh();
   },

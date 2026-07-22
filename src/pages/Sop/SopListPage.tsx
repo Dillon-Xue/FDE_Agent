@@ -1,8 +1,8 @@
 // ============================================================================
 // SopListPage —— SOP 列表（v1.2.0，SOP 模块）
-// 搜索 / 分类筛选 / 收藏置顶；新建 / 导入入口；点击进入详情。
+// 搜索 / 收藏置顶；新建 / 导入入口；点击进入详情。
 // 列表化：每个完整 SOP 文档占一行（MUI Table），列：
-//   标题 | 摘要 | 关联行业 Chip(s) | 操作（收藏 / 查看 / 编辑）。
+//   标题 | 摘要 | 关联行业 Chip(s) | 操作（查看 / 编辑）。
 // 不渲染任何「来源(seed/import/user)」标签。
 // ============================================================================
 
@@ -23,6 +23,11 @@ import {
   TableBody,
   TableRow,
   TableCell,
+  Snackbar,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
@@ -34,20 +39,21 @@ import { SopListItem } from '../../components/sop/SopListItem';
 import { SopImportDialog } from '../../components/sop/SopImportDialog';
 import { useIndustryFilter } from '../../hooks/useIndustryFilter';
 import { INDUSTRY_LABELS } from '../../data/industryPacks';
+import type { SopDoc } from '../../types/sop';
 
 /** SOP 列表页。 */
 export function SopListPage() {
   const navigate = useNavigate();
   const sops = useSopStore((s) => s.sops);
-  const categories = useSopStore((s) => s.categories);
   const hydrate = useSopStore((s) => s.hydrate);
-  const toggleFavorite = useSopStore((s) => s.toggleFavorite);
+  const deleteSop = useSopStore((s) => s.deleteSop);
   const industryFilter = useIndustryFilter();
   const [, setSearchParams] = useSearchParams();
 
   const [search, setSearch] = useState('');
-  const [cat, setCat] = useState<string>('all');
   const [importOpen, setImportOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<SopDoc | null>(null);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     if (!useSopStore.getState().loaded) hydrate();
@@ -57,17 +63,15 @@ export function SopListPage() {
     const q = search.trim().toLowerCase();
     return sops.filter((s) => {
       if (industryFilter && !s.industryIds.includes(industryFilter)) return false;
-      if (cat !== 'all' && s.categoryId !== cat) return false;
       if (q) {
         const hit =
           s.title.toLowerCase().includes(q) ||
-          s.content.toLowerCase().includes(q) ||
-          s.tags.some((t) => t.toLowerCase().includes(q));
+          s.content.toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
     });
-  }, [sops, search, cat, industryFilter]);
+  }, [sops, search, industryFilter]);
 
   const clearIndustryFilter = () => {
     setSearchParams((prev) => {
@@ -75,6 +79,17 @@ export function SopListPage() {
       next.delete('industry');
       return next;
     });
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    try {
+      await deleteSop(confirmDelete.id);
+      setConfirmDelete(null);
+    } catch (e) {
+      setDeleteError((e as Error).message);
+      setConfirmDelete(null);
+    }
   };
 
   return (
@@ -105,28 +120,14 @@ export function SopListPage() {
         </Alert>
       )}
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
-        <TextField
-          size="small"
-          placeholder="搜索标题 / 正文 / 标签…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }}
-          sx={{ flex: 1, maxWidth: 420 }}
-        />
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-          <Chip label="全部分类" color={cat === 'all' ? 'primary' : 'default'} variant={cat === 'all' ? 'filled' : 'outlined'} onClick={() => setCat('all')} />
-          {categories.map((c) => (
-            <Chip
-              key={c.id}
-              label={c.name}
-              color={cat === c.id ? 'primary' : 'default'}
-              variant={cat === c.id ? 'filled' : 'outlined'}
-              onClick={() => setCat(c.id)}
-            />
-          ))}
-        </Box>
-      </Stack>
+      <TextField
+        size="small"
+        placeholder="搜索标题 / 正文…"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }}
+        sx={{ mb: 2, maxWidth: 420, width: '100%' }}
+      />
 
       {filtered.length === 0 ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
@@ -151,7 +152,7 @@ export function SopListPage() {
                 sop={s}
                 onOpen={(id) => navigate(routes.sopDetail(id))}
                 onEdit={(id) => navigate(routes.sopEdit(id))}
-                onToggleFavorite={toggleFavorite}
+                onDelete={(id) => setConfirmDelete(sops.find((x) => x.id === id) ?? null)}
               />
             ))}
           </TableBody>
@@ -159,6 +160,26 @@ export function SopListPage() {
       )}
 
       <SopImportDialog open={importOpen} onClose={(createdId) => { setImportOpen(false); if (createdId) navigate(routes.sopDetail(createdId)); }} />
+
+      {/* 删除 SOP 确认 */}
+      <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>删除 SOP</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2">
+            确认删除 SOP「{confirmDelete?.title}」？该操作会同步取消其行业关联，且不可恢复。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDelete(null)}>取消</Button>
+          <Button color="error" variant="contained" onClick={handleDelete}>
+            删除
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar open={!!deleteError} autoHideDuration={4000} onClose={() => setDeleteError('')}>
+        <Alert severity="error" onClose={() => setDeleteError('')}>{deleteError}</Alert>
+      </Snackbar>
     </Box>
   );
 }

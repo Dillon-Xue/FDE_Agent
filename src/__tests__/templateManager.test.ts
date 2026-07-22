@@ -18,6 +18,20 @@ import { buildStageDoc, createDemoProject } from '../data/planGenerator';
 
 // 离线 AI：强制 composeNarrative 兜底，避免真实网络调用，保证确定性
 vi.mock('../services/ai/AIProviderManager', () => ({
+  AIProviderManager: class MockAIProviderManager {
+    resolveMode() { return 'cloud'; }
+    getProvider() {
+      return {
+        isAvailable: () => false,
+        chat: vi.fn().mockRejectedValue(new Error('ai-offline')),
+        embed: vi.fn().mockResolvedValue([]),
+      };
+    }
+    chat() { return Promise.reject(new Error('ai-offline')); }
+    embed() { return Promise.resolve([]); }
+    cloudAvailable() { return false; }
+    localAvailable() { return false; }
+  },
   aiManager: { chat: vi.fn().mockRejectedValue(new Error('ai-offline')) },
 }));
 

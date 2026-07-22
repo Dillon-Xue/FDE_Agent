@@ -85,6 +85,7 @@ export function getIndustriesByModel(modelId: string): IndustryId[] {
  */
 export async function setAssoc(industryId: IndustryId, patch: AssocPatch): Promise<IndustryAssoc> {
   const before = getAssoc(industryId);
+
   const next: IndustryAssoc = { ...before };
   for (const k of ASSOC_KEYS) {
     if (k in patch) {

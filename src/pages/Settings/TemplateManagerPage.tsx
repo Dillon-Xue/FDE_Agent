@@ -1,7 +1,7 @@
 // ============================================================================
-// TemplateManagerPage —— 模板管理主页（v1.1.0 + v1.2.0 模板集模块 B）
-// 左侧「模板集」树 + 右侧成员：列表展示内置 17 模板（只读，永不修改），
-// 用户覆盖显示徽标；单模板「可视化编辑 / docx 替换 / 还原」；「一键还原全部」；
+// TemplateManagerPage —— 模板管理主页（v1.2.0，模块 B）
+// 方案 3：左侧「模板集」树 + 右侧「模板详情」面板。
+// 左侧树可展开模板集查看成员；右侧展示选中模板的元信息、大纲与操作。
 // 支持 ?industry= 过滤到该行业关联的模板集（模块 E）。
 // ============================================================================
 
@@ -11,54 +11,54 @@ import {
   Box,
   Typography,
   Paper,
-  Grid,
   Chip,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-  MenuItem,
   Button,
   Stack,
-  InputAdornment,
+  TextField,
+  MenuItem,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
-  Divider,
   Tooltip,
   FormControlLabel,
   Checkbox,
   Alert,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Collapse,
+  Divider,
+  Snackbar,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import RestoreIcon from '@mui/icons-material/Restore';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
-import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import ClearIcon from '@mui/icons-material/ClearAll';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import AddIcon from '@mui/icons-material/Add';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import FolderIcon from '@mui/icons-material/Folder';
+import FolderOpenIcon from '@mui/icons-material/FolderOpen';
+import DescriptionIcon from '@mui/icons-material/Description';
+import DeleteIcon from '@mui/icons-material/Delete';
 import { TEMPLATES } from '../../data/templates';
+import type { SopTemplate } from '../../data/templates';
 import { routes } from '../../routes';
 import { useTemplateStore } from '../../store/useTemplateStore';
 import { useTemplateSetStore } from '../../store/useTemplateSetStore';
-import { TemplateSetTree } from '../../components/template/TemplateSetTree';
+import { useProjectStore } from '../../store/useProjectStore';
 import { useIndustryFilter } from '../../hooks/useIndustryFilter';
 import { getAssoc } from '../../services/industryAssocService';
 import { INDUSTRY_LABELS } from '../../data/industryPacks';
 import type { DocFormat } from '../../types/template';
+import { BatchTemplateImportDialog } from '../../components/template/BatchTemplateImportDialog';
 
-/**
- * 将阶段数组格式化为紧凑文案：
- *   [1]        → 「阶段1」
- *   [1,2,3]    → 「阶段1-3」
- *   [1,2,4]    → 「阶段1-2、阶段4」
- * @param stages 阶段编号数组（1-7）。
- * @returns 人类可读的阶段范围字符串。
- */
+/** 将阶段数组格式化为紧凑文案。 */
 function formatStages(stages: number[]): string {
   if (stages.length === 0) return '—';
   const sorted = [...stages].sort((a, b) => a - b);
@@ -81,6 +81,16 @@ function formatStages(stages: number[]): string {
   return ranges.join('、');
 }
 
+/** 提取 IR 顶层章节作为大纲预览。 */
+function extractOutline(template: SopTemplate): string[] {
+  return template.fallbackIr.sections
+    .filter((s) => s.type === 'heading' || s.type === 'paragraph')
+    .slice(0, 6)
+    .map((s) => s.title);
+}
+
+const ALL_NODE_ID = 'all';
+
 /** 模板管理主页。 */
 export function TemplateManagerPage() {
   const navigate = useNavigate();
@@ -98,51 +108,67 @@ export function TemplateManagerPage() {
 
   const [search, setSearch] = useState('');
   const [format, setFormat] = useState<DocFormat | 'all'>('all');
-  const [stage, setStage] = useState<number | 'all'>('all');
 
   const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set([ALL_NODE_ID]));
+
   const [newOpen, setNewOpen] = useState(false);
+  const [batchImportOpen, setBatchImportOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newMembers, setNewMembers] = useState<Set<string>>(new Set(TEMPLATES.map((t) => t.templateId)));
 
   const [confirmSingle, setConfirmSingle] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const [confirmDeleteSet, setConfirmDeleteSet] = useState<string | null>(null);
+  const [deleteSetError, setDeleteSetError] = useState('');
+  const listProjects = useProjectStore((s) => s.listProjects);
 
   useEffect(() => {
     if (!useTemplateStore.getState().loaded) hydrate();
     if (!useTemplateSetStore.getState().loaded) useTemplateSetStore.getState().hydrate();
   }, [hydrate]);
 
-  // ?industry= 时，自动选中该行业关联的模板集
+  // ?industry= 时，自动选中并展开该行业关联的模板集
   useEffect(() => {
     if (industryFilter) {
       const assoc = getAssoc(industryFilter);
-      if (assoc.templateSetId) setSelectedSetId(assoc.templateSetId);
+      if (assoc.templateSetId) {
+        setSelectedSetId(assoc.templateSetId);
+        setExpanded((prev) => new Set([...prev, assoc.templateSetId!]));
+      }
     }
   }, [industryFilter, templateSets]);
 
   const overrideSet = useMemo(() => new Set(userTemplates.map((t) => t.templateId)), [userTemplates]);
-  const memberSet = useMemo(
-    () => new Set(templateSets.find((ts) => ts.id === selectedSetId)?.templateIds ?? []),
-    [templateSets, selectedSetId],
-  );
 
-  const filtered = useMemo(() => {
+  const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
     return TEMPLATES.filter((t) => {
       if (format !== 'all' && t.format !== format) return false;
-      if (stage !== 'all' && !t.stages.includes(stage)) return false;
-      if (q && !t.name.toLowerCase().includes(q) && !t.templateId.includes(q)) return false;
+      if (q && !t.name.toLowerCase().includes(q) && !t.templateId.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [search, format, stage]);
+  }, [search, format]);
 
-  const stageOptions = useMemo(() => {
-    const set = new Set<number>();
-    TEMPLATES.forEach((t) => t.stages.forEach((s) => set.add(s)));
-    return Array.from(set).sort((a, b) => a - b);
-  }, []);
+  const selectedTemplate = useMemo(
+    () => TEMPLATES.find((t) => t.templateId === selectedTemplateId) ?? null,
+    [selectedTemplateId],
+  );
+
+  const selectedSet = useMemo(
+    () => templateSets.find((ts) => ts.id === selectedSetId) ?? null,
+    [templateSets, selectedSetId],
+  );
+
+  const toggleExpanded = (id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const clearIndustryFilter = () => {
     setSearchParams((prev) => {
@@ -169,18 +195,60 @@ export function TemplateManagerPage() {
     });
     setNewOpen(false);
     setSelectedSetId(id);
+    setExpanded((prev) => new Set([...prev, id]));
+  };
+
+  const isMemberOfSelected = (templateId: string) =>
+    !!selectedSet && selectedSet.templateIds.includes(templateId);
+
+  /** 渲染单个模板树节点。 */
+  const renderTemplateNode = (t: SopTemplate) => {
+    const overridden = overrideSet.has(t.templateId);
+    const isMember = isMemberOfSelected(t.templateId);
+    const active = selectedTemplateId === t.templateId;
+    return (
+      <ListItemButton
+        key={t.templateId}
+        selected={active}
+        onClick={() => setSelectedTemplateId(t.templateId)}
+        sx={{ pl: 4, py: 0.5 }}
+      >
+        <DescriptionIcon fontSize="small" sx={{ mr: 1, color: active ? 'primary' : 'action' }} />
+        <ListItemText
+          primary={
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: active ? 600 : 400 }}>
+                {t.name}
+              </Typography>
+              {overridden && <Chip size="small" label="已覆盖" color="secondary" variant="outlined" sx={{ height: 18, fontSize: 10 }} />}
+              {isMember && <Chip size="small" label="本集" color="primary" variant="outlined" sx={{ height: 18, fontSize: 10 }} />}
+            </Box>
+          }
+        />
+      </ListItemButton>
+    );
   };
 
   return (
-    <Box>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* 顶部工具栏 */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
         <Typography variant="h6">模板管理</Typography>
         <Chip size="small" label={`内置 ${TEMPLATES.length} 个（只读）`} variant="outlined" />
         <Chip size="small" label={`已覆盖 ${overrideSet.size} 个`} color="secondary" variant="outlined" />
         <Box sx={{ flex: 1 }} />
         <Button
+          variant="outlined"
+          size="small"
+          startIcon={<UploadFileIcon />}
+          onClick={() => setBatchImportOpen(true)}
+        >
+          批量导入
+        </Button>
+        <Button
           color="warning"
           variant="outlined"
+          size="small"
           startIcon={<RestartAltIcon />}
           disabled={overrideSet.size === 0}
           onClick={() => setConfirmAll(true)}
@@ -199,134 +267,251 @@ export function TemplateManagerPage() {
             </Button>
           }
         >
-          已按行业「{INDUSTRY_LABELS[industryFilter] ?? industryFilter}」过滤（仅展示其关联模板集的成员）
+          已按行业「{INDUSTRY_LABELS[industryFilter] ?? industryFilter}」过滤（已定位到其关联模板集）
         </Alert>
       )}
 
-      <Grid container spacing={2}>
-        {/* 左侧：模板集树 */}
-        <Grid item xs={12} md={3}>
-          <Paper variant="outlined" sx={{ p: 1.5 }}>
-            <TemplateSetTree
-              selectedSetId={selectedSetId}
-              onSelect={setSelectedSetId}
-              onNew={openNew}
-              onDelete={(id) => setConfirmDeleteSet(id)}
-            />
-          </Paper>
-        </Grid>
-
-        {/* 右侧：成员模板 */}
-        <Grid item xs={12} md={9}>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            内置 17 个 SOP 模板为系统基线，不可修改；你的自定义覆盖仅保存在本地（userTemplates）。
-            {selectedSetId ? `当前模板集含 ${memberSet.size} 个成员（已高亮）。` : '选择左侧模板集可查看其成员。'}
-          </Typography>
-
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+      <Box sx={{ display: 'flex', gap: 2, flex: 1, minHeight: 0 }}>
+        {/* 左侧：可展开模板集树 */}
+        <Paper variant="outlined" sx={{ width: 320, display: 'flex', flexDirection: 'column' }}>
+          <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Typography variant="subtitle2" sx={{ flex: 1 }}>模板集（{templateSets.length}）</Typography>
+              <Tooltip title="新建模板集">
+                <IconButton size="small" onClick={openNew}><AddIcon fontSize="small" /></IconButton>
+              </Tooltip>
+            </Box>
             <TextField
               size="small"
-              placeholder="搜索模板名称 / 编号…"
+              fullWidth
+              placeholder="搜索模板…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>) }}
-              sx={{ flex: 1, maxWidth: 360 }}
+              InputProps={{ startAdornment: (<SearchIcon fontSize="small" color="action" sx={{ mr: 0.5 }} />) }}
             />
-            <TextField select size="small" label="格式" value={format} onChange={(e) => setFormat(e.target.value as DocFormat | 'all')} sx={{ width: 140 }}>
-              <MenuItem value="all">全部</MenuItem>
-              <MenuItem value="docx">docx</MenuItem>
-              <MenuItem value="xlsx">xlsx</MenuItem>
-              <MenuItem value="pptx">pptx</MenuItem>
-            </TextField>
-            <TextField select size="small" label="阶段" value={stage} onChange={(e) => setStage(e.target.value === 'all' ? 'all' : Number(e.target.value))} sx={{ width: 140 }}>
-              <MenuItem value="all">全部</MenuItem>
-              {stageOptions.map((s) => (<MenuItem key={s} value={s}>阶段 {s}</MenuItem>))}
-            </TextField>
-          </Stack>
+          </Box>
 
-          {filtered.length === 0 ? (
-            <Paper sx={{ p: 4, textAlign: 'center' }}>
-              <Typography variant="body2" color="text.secondary">没有匹配的模板。</Typography>
-            </Paper>
-          ) : (
-            <TableContainer component={Paper} variant="outlined">
-              <Table size="small" aria-label="模板列表">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>模板名称</TableCell>
-                    <TableCell>编号</TableCell>
-                    <TableCell>格式</TableCell>
-                    <TableCell>阶段</TableCell>
-                    <TableCell>状态</TableCell>
-                    <TableCell align="right">操作</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filtered.map((t) => {
-                    const overridden = overrideSet.has(t.templateId);
-                    const isMember = memberSet.has(t.templateId);
-                    return (
-                      <TableRow
-                        key={t.templateId}
-                        hover
-                        sx={
-                          isMember
-                            ? { bgcolor: 'action.selected', '&:hover': { bgcolor: 'action.hover' } }
-                            : { '&:hover': { bgcolor: 'action.hover' } }
-                        }
+          <Box sx={{ overflow: 'auto', flex: 1, p: 0.5 }}>
+            <List dense disablePadding>
+              {/* 全部模板节点 */}
+              <ListItemButton
+                selected={selectedSetId === null}
+                onClick={() => {
+                  setSelectedSetId(null);
+                  toggleExpanded(ALL_NODE_ID);
+                }}
+                sx={{ py: 0.5 }}
+              >
+                <IconButton
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleExpanded(ALL_NODE_ID);
+                  }}
+                  sx={{ mr: 0.5 }}
+                >
+                  {expanded.has(ALL_NODE_ID) ? <ExpandMoreIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
+                </IconButton>
+                {expanded.has(ALL_NODE_ID) ? (
+                  <FolderOpenIcon fontSize="small" sx={{ mr: 1, color: 'primary' }} />
+                ) : (
+                  <FolderIcon fontSize="small" sx={{ mr: 1, color: 'action' }} />
+                )}
+                <ListItemText primary="全部模板" secondary={`${filteredTemplates.length} 个`} />
+              </ListItemButton>
+              <Collapse in={expanded.has(ALL_NODE_ID)} timeout="auto" unmountOnExit>
+                <List dense disablePadding>
+                  {filteredTemplates.map(renderTemplateNode)}
+                  {filteredTemplates.length === 0 && (
+                    <Typography variant="caption" color="text.secondary" sx={{ pl: 4, py: 1, display: 'block' }}>
+                      没有匹配的模板
+                    </Typography>
+                  )}
+                </List>
+              </Collapse>
+
+              <Divider sx={{ my: 0.5 }} />
+
+              {/* 各模板集节点 */}
+              {templateSets.map((ts) => {
+                const isExpanded = expanded.has(ts.id);
+                const isSelected = selectedSetId === ts.id;
+                const memberTemplates = filteredTemplates.filter((t) => ts.templateIds.includes(t.templateId));
+                return (
+                  <React.Fragment key={ts.id}>
+                    <ListItemButton
+                      selected={isSelected}
+                      onClick={() => {
+                        setSelectedSetId(ts.id);
+                        toggleExpanded(ts.id);
+                      }}
+                      sx={{ py: 0.5 }}
+                    >
+                      <IconButton
+                        size="small"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleExpanded(ts.id);
+                        }}
+                        sx={{ mr: 0.5 }}
                       >
-                        <TableCell
-                          sx={{
-                            fontWeight: 700,
-                            borderLeft: isMember ? '3px solid' : undefined,
-                            borderColor: 'primary.main',
-                          }}
-                        >
-                          {t.name}
-                        </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                          #{t.templateId}
-                        </TableCell>
-                        <TableCell>
-                          <Chip size="small" label={t.format} variant="outlined" />
-                        </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatStages(t.stages)}</TableCell>
-                        <TableCell>
-                          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                            {overridden ? (
-                              <Chip size="small" icon={<VerifiedUserIcon />} label="已覆盖" color="secondary" variant="outlined" />
-                            ) : (
-                              <Chip size="small" label="内置" variant="outlined" />
-                            )}
-                            {isMember && <Chip size="small" label="本集" color="primary" variant="outlined" />}
-                          </Stack>
-                        </TableCell>
-                        <TableCell align="right">
-                          <Stack direction="row" spacing={0.5} justifyContent="flex-end" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                            <Button size="small" variant="outlined" startIcon={<EditNoteIcon />} onClick={() => navigate(routes.settingsTemplateEdit(t.templateId))}>
-                              可视化编辑
-                            </Button>
-                            <Button size="small" variant="outlined" startIcon={<SwapHorizIcon />} onClick={() => navigate(routes.settingsTemplateReplace(t.templateId))}>
-                              docx 替换
-                            </Button>
-                            {overridden && (
-                              <Tooltip title="还原为内置模板">
-                                <Button size="small" color="warning" variant="outlined" startIcon={<RestoreIcon />} onClick={() => setConfirmSingle(t.templateId)}>
-                                  还原
-                                </Button>
-                              </Tooltip>
-                            )}
-                          </Stack>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                        {isExpanded ? <ExpandMoreIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
+                      </IconButton>
+                      {isExpanded ? (
+                        <FolderOpenIcon fontSize="small" sx={{ mr: 1, color: isSelected ? 'primary' : 'action' }} />
+                      ) : (
+                        <FolderIcon fontSize="small" sx={{ mr: 1, color: isSelected ? 'primary' : 'action' }} />
+                      )}
+                      <ListItemText
+                        primary={ts.name}
+                        secondary={`${memberTemplates.length} 个模板`}
+                        primaryTypographyProps={{ noWrap: true, fontWeight: isSelected ? 600 : 400 }}
+                      />
+                      <Tooltip title="删除模板集">
+                            <IconButton
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteSetError('');
+                                setConfirmDeleteSet(ts.id);
+                              }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                    </ListItemButton>
+                    <Collapse in={isExpanded} timeout="auto" unmountOnExit>
+                      <List dense disablePadding>
+                        {memberTemplates.map(renderTemplateNode)}
+                        {memberTemplates.length === 0 && (
+                          <Typography variant="caption" color="text.secondary" sx={{ pl: 4, py: 1, display: 'block' }}>
+                            该模板集下没有匹配的模板
+                          </Typography>
+                        )}
+                      </List>
+                    </Collapse>
+                  </React.Fragment>
+                );
+              })}
+              {templateSets.length === 0 && (
+                <Typography variant="caption" color="text.secondary" sx={{ pl: 2, py: 1, display: 'block' }}>
+                  暂无模板集，点击右上角 + 新建
+                </Typography>
+              )}
+            </List>
+          </Box>
+        </Paper>
+
+        {/* 右侧：模板详情面板 */}
+        <Paper variant="outlined" sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          {selectedTemplate ? (
+            <>
+              <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 1 }}>
+                  <DescriptionIcon fontSize="large" color="primary" />
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="h6" noWrap title={selectedTemplate.name}>
+                      {selectedTemplate.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {selectedTemplate.templateId}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                  <Chip size="small" label={selectedTemplate.format.toUpperCase()} color="primary" variant="outlined" />
+                  <Chip size="small" label={formatStages(selectedTemplate.stages)} variant="outlined" />
+                  {overrideSet.has(selectedTemplate.templateId) && (
+                    <Chip size="small" label="已覆盖" color="secondary" variant="outlined" />
+                  )}
+                  {isMemberOfSelected(selectedTemplate.templateId) && (
+                    <Chip size="small" label={`属于「${selectedSet?.name ?? '当前模板集'}」`} color="info" variant="outlined" />
+                  )}
+                </Stack>
+              </Box>
+
+              <Box sx={{ flex: 1, overflow: 'auto', p: 2 }}>
+                <Typography variant="subtitle2" gutterBottom>文档大纲</Typography>
+                <Paper variant="outlined" sx={{ p: 1.5, mb: 2 }}>
+                  {extractOutline(selectedTemplate).length > 0 ? (
+                    <List dense disablePadding>
+                      {extractOutline(selectedTemplate).map((title, idx) => (
+                        <ListItemText
+                          key={idx}
+                          primary={`${idx + 1}. ${title}`}
+                          primaryTypographyProps={{ variant: 'body2', color: 'text.secondary' }}
+                          sx={{ py: 0.25 }}
+                        />
+                      ))}
+                    </List>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">暂无大纲</Typography>
+                  )}
+                </Paper>
+
+                <Typography variant="subtitle2" gutterBottom>格式筛选</Typography>
+                <TextField
+                  select
+                  size="small"
+                  label="格式"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as DocFormat | 'all')}
+                  sx={{ width: 140 }}
+                >
+                  <MenuItem value="all">全部</MenuItem>
+                  <MenuItem value="docx">docx</MenuItem>
+                  <MenuItem value="xlsx">xlsx</MenuItem>
+                  <MenuItem value="pptx">pptx</MenuItem>
+                </TextField>
+              </Box>
+
+              <Box sx={{ p: 2, borderTop: 1, borderColor: 'divider', display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<SwapHorizIcon />}
+                  onClick={() => navigate(routes.settingsTemplateReplace(selectedTemplate.templateId))}
+                >
+                  docx 替换
+                </Button>
+                {overrideSet.has(selectedTemplate.templateId) && (
+                  <Button
+                    color="warning"
+                    variant="outlined"
+                    size="small"
+                    startIcon={<RestoreIcon />}
+                    onClick={() => setConfirmSingle(selectedTemplate.templateId)}
+                  >
+                    还原
+                  </Button>
+                )}
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<EditNoteIcon />}
+                  onClick={() => navigate(routes.settingsTemplateEdit(selectedTemplate.templateId))}
+                >
+                  可视化编辑
+                </Button>
+              </Box>
+            </>
+          ) : (
+            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 4, color: 'text.secondary' }}>
+              <FolderOpenIcon sx={{ fontSize: 64, color: 'action.disabled', mb: 2 }} />
+              <Typography variant="h6" gutterBottom>选择模板查看详情</Typography>
+              <Typography variant="body2" textAlign="center">
+                在左侧模板集中展开并选择一个模板，<br />即可在此处查看大纲、格式与操作。
+              </Typography>
+            </Box>
           )}
-        </Grid>
-      </Grid>
+        </Paper>
+      </Box>
+
+      {/* 批量导入模板对话框 */}
+      <BatchTemplateImportDialog
+        open={batchImportOpen}
+        onClose={() => setBatchImportOpen(false)}
+      />
 
       {/* 新建模板集对话框 */}
       <Dialog open={newOpen} onClose={() => setNewOpen(false)} maxWidth="sm" fullWidth>
@@ -404,10 +589,21 @@ export function TemplateManagerPage() {
             color="warning"
             variant="contained"
             onClick={async () => {
-              if (confirmDeleteSet) {
-                await deleteTemplateSet(confirmDeleteSet);
-                if (selectedSetId === confirmDeleteSet) setSelectedSetId(null);
+              if (!confirmDeleteSet) return;
+              const projects = await listProjects();
+              const active = projects.filter(
+                (p) => p.boundTemplateSetId === confirmDeleteSet && p.status !== 'completed',
+              );
+              if (active.length > 0) {
+                const setName = templateSets.find((ts) => ts.id === confirmDeleteSet)?.name ?? confirmDeleteSet;
+                setDeleteSetError(
+                  `「${setName}」已被 ${active.length} 个未结束项目引用，无法删除。请先将相关项目归档或删除。`,
+                );
+                setConfirmDeleteSet(null);
+                return;
               }
+              await deleteTemplateSet(confirmDeleteSet);
+              if (selectedSetId === confirmDeleteSet) setSelectedSetId(null);
               setConfirmDeleteSet(null);
             }}
           >
@@ -415,6 +611,10 @@ export function TemplateManagerPage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar open={!!deleteSetError} autoHideDuration={4000} onClose={() => setDeleteSetError('')}>
+        <Alert severity="error" onClose={() => setDeleteSetError('')}>{deleteSetError}</Alert>
+      </Snackbar>
 
       {/* 全部还原确认 */}
       <Dialog open={confirmAll} onClose={() => setConfirmAll(false)}>

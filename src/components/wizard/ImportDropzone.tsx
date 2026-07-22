@@ -1,15 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { Box, Typography, Paper, Button, CircularProgress, List, ListItem, ListItemText } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
-import type { AiMode } from '../../types';
+import type { IndustryId } from '../../types';
 import { importFile, type ImportResult } from '../../services/import/Importer';
 
 /** 拖入文件识别导入（docx/PDF/jpg/PNG → 解析回填 + 附件）。interaction-spec §4.10。 */
 export function ImportDropzone({
-  aiMode,
+  industryId,
+  sensitive,
   onImported,
 }: {
-  aiMode: AiMode;
+  industryId: IndustryId;
+  sensitive: boolean;
   onImported: (result: ImportResult) => void;
 }) {
   const [drag, setDrag] = useState(false);
@@ -20,7 +22,7 @@ export function ImportDropzone({
   const handle = async (file: File) => {
     setBusy(true);
     try {
-      const res = await importFile(file, 'draft', aiMode);
+      const res = await importFile(file, 'draft', industryId, sensitive);
       setLast(res);
       onImported(res);
     } finally {

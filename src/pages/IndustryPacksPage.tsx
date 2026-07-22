@@ -59,6 +59,7 @@ import AddLinkIcon from '@mui/icons-material/AddLink';
 import { listIndustryPacks, AUTO_SENSITIVE, getPackMaterials } from '../data/industryPacks';
 import { templatesForStage } from '../data/templates';
 import { useIndustryStore } from '../store/useIndustryStore';
+import { useProjectStore } from '../store/useProjectStore';
 import { getAssoc, setAssoc } from '../services/industryAssocService';
 import { useAiModelStore } from '../store/useAiModelStore';
 import { useSopStore } from '../store/useSopStore';
@@ -88,11 +89,12 @@ function isSensitive(pack: IndustryPack): boolean {
   return (AUTO_SENSITIVE as IndustryId[]).includes(pack.industryId);
 }
 
-/** 模糊搜索过滤（name / policies / painPoints / aiEntryPoints）。 */
-function filterPacks(query: string): IndustryPack[] {
+/** 模糊搜索过滤（name / policies / painPoints / aiEntryPoints），并排除已删除的内置行业。 */
+function filterPacks(query: string, hiddenIds: string[]): IndustryPack[] {
   const q = query.trim().toLowerCase();
-  if (!q) return listIndustryPacks();
-  return listIndustryPacks().filter(
+  const list = listIndustryPacks().filter((p) => !hiddenIds.includes(p.industryId));
+  if (!q) return list;
+  return list.filter(
     (p) =>
       p.name.toLowerCase().includes(q) ||
       p.knowledge.policies.some((x) => x.toLowerCase().includes(q)) ||
@@ -145,10 +147,56 @@ export function IndustryPacksPage() {
   const [assocPack, setAssocPack] = useState<IndustryPack | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
-  // 订阅行业包 store 版本：自定义包/资料变更后强制重渲染。
-  useIndustryStore((s) => s.version);
+  // 订阅行业包 store：版本变更与隐藏 ID 变更都强制重渲染。
+  const version = useIndustryStore((s) => s.version);
+  const hiddenIndustryIds = useIndustryStore((s) => s.hiddenIndustryIds);
 
-  const packs = useMemo(() => filterPacks(query), [query]);
+  const packs = useMemo(() => filterPacks(query, hiddenIndustryIds), [query, hiddenIndustryIds, version]);
+  const templateSets = useTemplateSetStore((s) => s.templateSets);
+  const aiModels = useAiModelStore((s) => s.aiModels);
+  const sops = useSopStore((s) => s.sops);
+  const deleteCustomPack = useIndustryStore((s) => s.deleteCustomPack);
+  const hideIndustryId = useIndustryStore((s) => s.hideIndustryId);
+  const listProjects = useProjectStore((s) => s.listProjects);
+  const [deletePack, setDeletePack] = useState<IndustryPack | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+
+  const resolveAssocName = (industryId: IndustryId) => {
+    const assoc = getAssoc(industryId);
+    return {
+      model: assoc.modelId ? (aiModels.find((m) => m.id === assoc.modelId)?.name ?? assoc.modelId) : null,
+      sop: assoc.sopId ? (sops.find((s) => s.id === assoc.sopId)?.title ?? assoc.sopId) : null,
+      templateSet: assoc.templateSetId
+        ? (templateSets.find((t) => t.id === assoc.templateSetId)?.name ?? assoc.templateSetId)
+        : null,
+      templateCount: assoc.templateSetId
+        ? (templateSets.find((t) => t.id === assoc.templateSetId)?.templateIds.length ?? 0)
+        : 0,
+    };
+  };
+
+  const handleDeleteClick = async (pack: IndustryPack) => {
+    setDeleteError('');
+    const projects = await listProjects({ industry: pack.industryId });
+    const active = projects.filter((p) => p.status !== 'completed');
+    if (active.length > 0) {
+      setDeleteError(
+        `「${pack.name}」存在 ${active.length} 个未结束项目，无法删除。请先将项目归档或删除后再操作。`,
+      );
+      return;
+    }
+    setDeletePack(pack);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletePack) return;
+    if (deletePack.custom) {
+      await deleteCustomPack(deletePack.industryId);
+    } else {
+      await hideIndustryId(deletePack.industryId);
+    }
+    setDeletePack(null);
+  };
 
   return (
     <Box>
@@ -158,7 +206,7 @@ export function IndustryPacksPage() {
         </Button>
         <CategoryIcon color="action" />
         <Typography variant="h6">行业</Typography>
-        <Chip size="small" label={`共 ${listIndustryPacks().length} 个`} variant="outlined" />
+        <Chip size="small" label={`共 ${packs.length} 个`} variant="outlined" />
         <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
           新建行业
         </Button>
@@ -192,67 +240,89 @@ export function IndustryPacksPage() {
           <TableHead>
             <TableRow>
               <TableCell><strong>行业名称</strong></TableCell>
-              <TableCell><strong>类型 / 深度</strong></TableCell>
-              <TableCell><strong>关联模型 · SOP · 模板集</strong></TableCell>
-              <TableCell><strong>资料数</strong></TableCell>
+              <TableCell><strong>关联模型</strong></TableCell>
+              <TableCell><strong>关联 SOP</strong></TableCell>
+              <TableCell><strong>关联模板集</strong></TableCell>
+              <TableCell><strong>模板数</strong></TableCell>
               <TableCell><strong>操作</strong></TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {packs.map((pk) => (
-              <TableRow
-                key={pk.industryId}
-                hover
-                sx={{ cursor: 'pointer' }}
-                onClick={() => setSelected(pk)}
-              >
-                <TableCell>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                    <Typography fontWeight={700}>{pk.name}</Typography>
-                    {pk.custom && (
-                      <Chip size="small" label="自定义" color="secondary" variant="outlined" />
+            {packs.map((pk) => {
+              const assocNames = resolveAssocName(pk.industryId);
+              return (
+                <TableRow
+                  key={pk.industryId}
+                  hover
+                  sx={{ cursor: 'pointer' }}
+                  onClick={() => setSelected(pk)}
+                >
+                  <TableCell>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <Typography fontWeight={700}>{pk.name}</Typography>
+                      {pk.custom && (
+                        <Chip size="small" label="自定义" color="secondary" variant="outlined" />
+                      )}
+                      {isSensitive(pk) && (
+                        <Chip size="small" icon={<LockIcon fontSize="small" />} label="强制本地" color="error" />
+                      )}
+                    </Box>
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    {assocNames.model ? (
+                      <Chip size="small" label={assocNames.model} color="primary" />
+                    ) : (
+                      <Chip size="small" label="未关联" variant="outlined" sx={{ opacity: 0.6, fontStyle: 'italic' }} />
                     )}
-                    {isSensitive(pk) && (
-                      <Chip size="small" icon={<LockIcon fontSize="small" />} label="强制本地" color="error" />
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    {assocNames.sop ? (
+                      <Chip size="small" label={assocNames.sop} color="success" />
+                    ) : (
+                      <Chip size="small" label="未关联" variant="outlined" sx={{ opacity: 0.6, fontStyle: 'italic' }} />
                     )}
-                  </Box>
-                </TableCell>
-                <TableCell>
-                  <Chip
-                    size="small"
-                    label={pk.depth === 'deep' ? '深度包' : '基础包'}
-                    color={pk.depth === 'deep' ? 'error' : 'default'}
-                    variant="outlined"
-                  />
-                </TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  {/* v1.2.0：行业关联三件套（模型 / SOP / 模板集），已关联 Chip 可点击跳对应页 */}
-                  <IndustryAssocChips industryId={pk.industryId} />
-                </TableCell>
-                <TableCell>{getPackMaterials(pk.industryId).length}</TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  <Stack direction="row" spacing={0.5}>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<FolderOpenIcon />}
-                      onClick={() => setMaterialPack(pk)}
-                    >
-                      查看资料
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="primary"
-                      startIcon={<AddLinkIcon />}
-                      onClick={() => setAssocPack(pk)}
-                    >
-                      管理关联
-                    </Button>
-                  </Stack>
-                </TableCell>
-              </TableRow>
-            ))}
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    {assocNames.templateSet ? (
+                      <Chip size="small" label={assocNames.templateSet} color="warning" />
+                    ) : (
+                      <Chip size="small" label="未关联" variant="outlined" sx={{ opacity: 0.6, fontStyle: 'italic' }} />
+                    )}
+                  </TableCell>
+                  <TableCell>{assocNames.templateCount}</TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <Stack direction="row" spacing={0.5}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<FolderOpenIcon />}
+                        onClick={() => setMaterialPack(pk)}
+                      >
+                        查看资料
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="primary"
+                        startIcon={<AddLinkIcon />}
+                        onClick={() => setAssocPack(pk)}
+                      >
+                        管理关联
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        startIcon={<DeleteIcon />}
+                        onClick={() => handleDeleteClick(pk)}
+                      >
+                        删除
+                      </Button>
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}
@@ -263,6 +333,27 @@ export function IndustryPacksPage() {
 
       {/* v1.2.0：行业关联编辑（内置 + 自定义行业包均可写，决策 #7） */}
       <IndustryAssocEditor industryId={assocPack?.industryId ?? ''} open={!!assocPack} onClose={() => setAssocPack(null)} />
+
+      {/* 删除行业确认 */}
+      <Dialog open={!!deletePack} onClose={() => setDeletePack(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>删除行业</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2">
+            确认删除行业「{deletePack?.name}」？{deletePack?.custom ? '该操作会同步删除其资料与关联配置，' : '该行业将从列表中移除，'}
+            且不可恢复。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeletePack(null)}>取消</Button>
+          <Button color="error" variant="contained" onClick={handleConfirmDelete}>
+            删除
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar open={!!deleteError} autoHideDuration={4000} onClose={() => setDeleteError('')}>
+        <Alert severity="error" onClose={() => setDeleteError('')}>{deleteError}</Alert>
+      </Snackbar>
     </Box>
   );
 }

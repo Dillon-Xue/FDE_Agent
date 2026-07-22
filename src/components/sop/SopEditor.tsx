@@ -28,8 +28,19 @@ export function SopEditor({
         placeholder="在此用 Markdown 编写 SOP 正文（支持 # 标题、**加粗**、- 列表、表格等）"
         sx={{
           flex: 1,
-          '& .MuiInputBase-root': { height: '100%', alignItems: 'stretch', fontFamily: 'monospace', fontSize: 13 },
-          '& .MuiInputBase-input': { height: '100% !important', overflowY: 'auto', whiteSpace: 'pre-wrap' },
+          overflowY: 'auto',
+          '& .MuiInputBase-root': {
+            height: '100%',
+            alignItems: 'stretch',
+            fontFamily: 'monospace',
+            fontSize: 13,
+          },
+          '& .MuiInputBase-input': {
+            height: '100% !important',
+            overflowY: 'auto !important',
+            whiteSpace: 'pre-wrap',
+            resize: 'none',
+          },
         }}
       />
       <Paper

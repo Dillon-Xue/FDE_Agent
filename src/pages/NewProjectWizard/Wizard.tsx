@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Box, Paper, Stepper, Step, StepLabel, Button, Typography, CircularProgress, Snackbar, Alert } from '@mui/material';
 import type { IndustryId, ProjectOverview, Attachment } from '../../types';
 import { getIndustryPack, AUTO_SENSITIVE } from '../../data/industryPacks';
-import { createProjectFromInput, generateProjectDocs, type NewProjectInput } from '../../data/planGenerator';
+import { createProjectFromInputAiEnhanced, generateProjectDocs, type NewProjectInput } from '../../data/planGenerator';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useAiModelStore } from '../../store/useAiModelStore';
 import { useSopStore } from '../../store/useSopStore';
@@ -76,7 +76,7 @@ export function NewProjectWizard() {
 
   const handleGenerate = async () => {
     setGenerating(true);
-    setToast('正在本地生成 7 阶段计划 + 阶段交付物文档…');
+    setToast('正在结合行业知识库、SOP、模板和项目信息生成计划与文档…');
     const input: NewProjectInput = {
       industryId,
       industryName: pack.name,
@@ -84,7 +84,7 @@ export function NewProjectWizard() {
       totalWeeks: computeWeeks(overview.period),
       overview: { ...overview, industryName: pack.name },
     };
-    const project = createProjectFromInput(input);
+    const project = await createProjectFromInputAiEnhanced(input);
     const attachments = attachment ? [{ ...attachment, projectId: project.projectId }] : [];
     const docs = await generateProjectDocs(project, attachments);
     await addProject(project, docs);
@@ -121,7 +121,8 @@ export function NewProjectWizard() {
             <Box sx={{ mt: 3 }}>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>或：拖入文件自动识别导入</Typography>
               <ImportDropzone
-                aiMode={aiMode}
+                industryId={industryId}
+                sensitive={sensitive}
                 onImported={(res) => {
                   setOverview((prev) => ({ ...prev, ...res.fields, period: res.fields.period ?? prev.period }));
                   setAttachment(res.attachment);

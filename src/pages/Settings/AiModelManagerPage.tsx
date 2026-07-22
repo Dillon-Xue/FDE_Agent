@@ -11,7 +11,6 @@ import {
   Box,
   Typography,
   Paper,
-  Card,
   Chip,
   TextField,
   MenuItem,
@@ -21,8 +20,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Divider,
-  Tooltip,
   IconButton,
   InputAdornment,
   FormControl,
@@ -30,7 +27,13 @@ import {
   RadioGroup,
   Radio,
   Alert,
-  Grid,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tooltip,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -120,71 +123,88 @@ export function AiModelManagerPage() {
           </Typography>
         </Paper>
       ) : (
-        <Grid container spacing={2}>
-          {visibleModels.map((m) => {
-            const highlighted = !!industryFilter && assocModelId === m.id;
-            return (
-              <Grid item xs={12} sm={6} md={4} key={m.id}>
-                <Card
-                  sx={{
-                    p: 2,
-                    border: highlighted ? '2px solid #2563EB' : '1px solid #E2E8F0',
-                    boxShadow: highlighted ? 2 : 0,
-                  }}
-                >
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      {m.type === 'local' ? (
-                        <DnsIcon fontSize="small" color="action" />
-                      ) : (
-                        <CloudIcon fontSize="small" color="action" />
-                      )}
-                      <Typography fontWeight={700} noWrap title={m.name}>
-                        {m.name}
+        <TableContainer component={Paper} variant="outlined" sx={{ overflowX: 'auto' }}>
+          <Table size="small" aria-label="AI 模型列表" sx={{ minWidth: 720, tableLayout: 'fixed' }}>
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ width: '22%' }}>模型名称</TableCell>
+                <TableCell sx={{ width: '10%' }}>类型</TableCell>
+                <TableCell sx={{ width: '20%' }}>模型名</TableCell>
+                <TableCell sx={{ width: '26%' }}>服务地址 / 网关</TableCell>
+                <TableCell sx={{ width: '12%' }}>API Key</TableCell>
+                <TableCell sx={{ width: '10%' }} align="right">操作</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {visibleModels.map((m) => {
+                const highlighted = !!industryFilter && assocModelId === m.id;
+                return (
+                  <TableRow
+                    key={m.id}
+                    hover
+                    sx={highlighted ? { bgcolor: 'action.selected' } : undefined}
+                  >
+                    <TableCell>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        {m.type === 'local' ? (
+                          <DnsIcon fontSize="small" color="action" />
+                        ) : (
+                          <CloudIcon fontSize="small" color="action" />
+                        )}
+                        <Typography fontWeight={700} noWrap title={m.name}>
+                          {m.name}
+                        </Typography>
+                        {highlighted && (
+                          <Chip size="small" label="当前行业关联" color="primary" variant="outlined" />
+                        )}
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        label={m.type === 'local' ? '本地' : '云端'}
+                        color={m.type === 'local' ? 'default' : 'primary'}
+                        variant="outlined"
+                      />
+                    </TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                      <Typography noWrap variant="body2" title={m.modelName || undefined}>
+                        {m.modelName || '—'}
                       </Typography>
-                    </Box>
-                    <Chip
-                      size="small"
-                      label={m.type === 'local' ? '本地' : '云端'}
-                      color={m.type === 'local' ? 'default' : 'primary'}
-                      variant="outlined"
-                    />
-                  </Box>
-
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                    模型名：{m.modelName || '—'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    地址：{m.baseUrl || '—'}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {m.apiKey ? 'API Key：已配置' : 'API Key：未配置'}
-                  </Typography>
-                  {m.note && (
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      备注：{m.note}
-                    </Typography>
-                  )}
-
-                  <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
-                    <Button size="small" variant="outlined" startIcon={<EditIcon />} onClick={() => handleEdit(m)}>
-                      编辑
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="error"
-                      startIcon={<DeleteIcon />}
-                      onClick={() => setConfirmDelete(m)}
-                    >
-                      删除
-                    </Button>
-                  </Box>
-                </Card>
-              </Grid>
-            );
-          })}
-        </Grid>
+                    </TableCell>
+                    <TableCell sx={{ color: 'text.secondary' }}>
+                      <Typography noWrap variant="body2" title={m.baseUrl || undefined}>
+                        {m.baseUrl || '—'}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        label={m.apiKey ? '已配置' : '未配置'}
+                        color={m.apiKey ? 'success' : 'default'}
+                        variant="outlined"
+                      />
+                    </TableCell>
+                    <TableCell align="right">
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                        <Tooltip title="编辑">
+                          <IconButton size="small" color="primary" onClick={() => handleEdit(m)}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="删除">
+                          <IconButton size="small" color="error" onClick={() => setConfirmDelete(m)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
 
       <AiModelEditor

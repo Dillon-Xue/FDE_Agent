@@ -15,6 +15,20 @@ import type { CommonItem } from '../types';
 
 // 强制 AI 不可用 → 必须走 composeNarrative 兜底分支（确定性，跨整个测试文件生效）
 vi.mock('../services/ai/AIProviderManager', () => ({
+  AIProviderManager: class MockAIProviderManager {
+    resolveMode() { return 'cloud'; }
+    getProvider() {
+      return {
+        isAvailable: () => false,
+        chat: vi.fn().mockRejectedValue(new Error('ai-offline')),
+        embed: vi.fn().mockResolvedValue([]),
+      };
+    }
+    chat() { return Promise.reject(new Error('ai-offline')); }
+    embed() { return Promise.resolve([]); }
+    cloudAvailable() { return false; }
+    localAvailable() { return false; }
+  },
   aiManager: { chat: vi.fn().mockRejectedValue(new Error('ai-offline')) },
 }));
 
@@ -69,6 +83,7 @@ function buildContext(): FillContext {
     pack: getIndustryPack('general'),
     stage: 1,
     aiMode: 'cloud',
+    sensitive: false,
     attachments: [],
   };
 }

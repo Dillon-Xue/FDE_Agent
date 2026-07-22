@@ -69,6 +69,8 @@ export interface StorageService {
   listCustomPacks(): Promise<IndustryPack[]>;
   /** 获取单个自定义行业包。 */
   getCustomPack(id: IndustryId): Promise<IndustryPack | undefined>;
+  /** 删除自定义行业包及其资料、关联覆盖。 */
+  deleteCustomPack(id: IndustryId): Promise<void>;
 
   /** 保存（新增或更新）行业资料（二进制 ArrayBuffer 落 IndexedDB）。 */
   savePackMaterial(m: PackMaterial): Promise<void>;

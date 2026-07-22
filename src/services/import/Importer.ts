@@ -8,9 +8,8 @@
 import mammoth from 'mammoth';
 // Vite 官方推荐：以 ?url 形式引入 worker，构建期可靠解析（避免 new URL 裸模块说明符问题）。
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { Attachment, AttachKind, ProjectOverview, Period } from '../../types';
-import { aiManager } from '../ai/AIProviderManager';
-import type { AiMode } from '../../types';
+import type { Attachment, AttachKind, ProjectOverview, Period, IndustryId } from '../../types';
+import { chatWithIndustry } from '../ai/aiResolver';
 
 export interface ImportResult {
   fields: Partial<ProjectOverview>;
@@ -64,7 +63,13 @@ function heuristicFields(text: string, base: Partial<ProjectOverview>): Partial<
 }
 
 /** AI 增强抽取（可用时调用，失败回退启发式）。 */
-async function aiExtract(text: string, aiMode: AiMode, base: Partial<ProjectOverview>): Promise<Partial<ProjectOverview>> {
+async function aiExtract(
+  text: string,
+  industryId: IndustryId | undefined,
+  sensitive: boolean,
+  base: Partial<ProjectOverview>,
+): Promise<Partial<ProjectOverview>> {
+  if (!industryId) return base;
   try {
     const prompt = [
       '从以下文档中抽取项目字段，返回 JSON：',
@@ -72,10 +77,14 @@ async function aiExtract(text: string, aiMode: AiMode, base: Partial<ProjectOver
       '只输出 JSON，不要解释。文档：',
       text.slice(0, 2000),
     ].join('\n');
-    const res = await aiManager.chat(aiMode, [
-      { role: 'system', content: '你是信息抽取助手，输出严格 JSON。' },
-      { role: 'user', content: prompt },
-    ], { temperature: 0.2, maxTokens: 800, json: true });
+    const res = await chatWithIndustry(
+      industryId,
+      [
+        { role: 'system', content: '你是信息抽取助手，输出严格 JSON。' },
+        { role: 'user', content: prompt },
+      ],
+      { temperature: 0.2, maxTokens: 800, json: true, sensitive },
+    );
     const parsed = JSON.parse(res.text) as Partial<ProjectOverview>;
     return { ...base, ...parsed };
   } catch {
@@ -87,9 +96,15 @@ async function aiExtract(text: string, aiMode: AiMode, base: Partial<ProjectOver
  * 解析导入文件。
  * @param file 用户选择的文件
  * @param projectId 所属项目（新建前可为临时 id）
- * @param aiMode 用于 AI 抽取的 AI 模式
+ * @param industryId 所属行业（用于调用行业关联的 AI 模型）
+ * @param sensitive 是否敏感项目
  */
-export async function importFile(file: File, projectId: string, aiMode: AiMode): Promise<ImportResult> {
+export async function importFile(
+  file: File,
+  projectId: string,
+  industryId: IndustryId,
+  sensitive: boolean,
+): Promise<ImportResult> {
   const kind = detectKind(file.name, file.type);
   let text = '';
 
@@ -121,7 +136,7 @@ export async function importFile(file: File, projectId: string, aiMode: AiMode):
   }
 
   let fields = heuristicFields(text, {});
-  if (text.trim()) fields = await aiExtract(text, aiMode, fields);
+  if (text.trim()) fields = await aiExtract(text, industryId, sensitive, fields);
 
   const attachment: Attachment = {
     id: `att-${Date.now().toString(36)}`,

@@ -9,7 +9,7 @@ import type { ArchivedDoc, GeneratedDoc, Project, RequirementVersion } from '../
 import type { SectionNode } from '../types/template';
 import { computeCompletion } from '../types/template';
 import { storage } from './storage';
-import { generatePlan, generateProjectDocs, type NewProjectInput } from '../data/planGenerator';
+import { createProjectFromInputAiEnhanced, generateProjectDocs, type NewProjectInput } from '../data/planGenerator';
 import { getIndustryPack } from '../data/industryPacks';
 import { getAssoc } from './industryAssocService';
 import { toArchivedDoc } from './export/Exporter';
@@ -106,10 +106,17 @@ export async function regenerateProject(project: Project): Promise<RegenResult> 
     totalWeeks: computeWeeks(project.period),
     overview: project.overview,
   };
-  const stages = generatePlan(input, pack, project.currentStage);
+  const aiProject = await createProjectFromInputAiEnhanced(input);
+  // 保留当前阶段进度：将已生成项目的阶段任务完成状态迁移到新计划
+  const stageDoneMap = new Map(project.stages.map((s) => [s.stage, s.tasks.filter((t) => t.done).map((t) => t.text)]));
+  const stages = aiProject.stages.map((s) => {
+    const doneTexts = stageDoneMap.get(s.stage) ?? [];
+    return { ...s, tasks: s.tasks.map((t) => ({ ...t, done: doneTexts.includes(t.text) })) };
+  });
   const regenProject: Project = {
     ...project,
     stages,
+    common: aiProject.common,
     currentStage: project.currentStage,
     requirementVersion: version.version,
   };

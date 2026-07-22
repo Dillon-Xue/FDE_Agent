@@ -18,7 +18,7 @@ import type {
 } from '../../types';
 import { computeCompletion } from '../../types/template';
 import { matchField, isNarrative, type MatchContext } from './FieldMatcher';
-import { aiManager } from '../ai/AIProviderManager';
+import { generateSectionNarrative } from '../ai/aiPlanService';
 
 /** 填充上下文。 */
 export interface FillContext {
@@ -28,47 +28,10 @@ export interface FillContext {
   pack: IndustryPack;
   stage: number;
   aiMode: AiMode;
+  sensitive: boolean;
   attachments: Attachment[];
   /** RAG 检索得到的参考文本（P0 轻量：最近导入附件全文）。 */
   ragContext?: string;
-}
-
-/** 构造 AI 叙述段提示词。 */
-function buildNarrativePrompt(node: SectionNode, ctx: FillContext): string {
-  const o = ctx.overview;
-  const packSummary = [
-    ...ctx.pack.knowledge.policies,
-    ...ctx.pack.knowledge.painPoints,
-    ...ctx.pack.knowledge.unspokenRules,
-  ]
-    .slice(0, 6)
-    .join('；');
-  const commonSummary = [
-    ...ctx.common.aiEntryPoints.map((i) => i.title),
-    ...ctx.common.riskPoints.map((i) => i.title),
-    ...ctx.common.industryPainPoints.map((i) => i.title),
-  ]
-    .slice(0, 6)
-    .join('；');
-
-  return [
-    `文档章节：${node.title}`,
-    node.guidance ? `填写指引：${node.guidance}` : '',
-    '项目信息：',
-    `- 客户：${o.client}`,
-    `- 行业：${o.industryName}`,
-    `- 改造目标：${o.transformGoals}`,
-    `- 客户需求：${o.customerNeeds}`,
-    `- 客户痛点：${o.customerPainPoints}`,
-    `- 对接系统：${o.integrationSystems}`,
-    `- 预算：${o.budget}`,
-    packSummary ? `行业要点：${packSummary}` : '',
-    commonSummary ? `项目通用内容：${commonSummary}` : '',
-    ctx.ragContext ? `参考资料：${ctx.ragContext.slice(0, 800)}` : '',
-    '请直接输出该段正文（中文，2-4 句，专业简洁，不要解释、不要标题）。',
-  ]
-    .filter(Boolean)
-    .join('\n');
 }
 
 /** 关键词命中（大小写不敏感）。 */
@@ -185,12 +148,7 @@ async function fillNode(node: SectionNode, ctx: FillContext, fieldMap: FieldMap)
   // 无直接字段：叙述性段落尝试 AI 撰写
   if (isNarrative(text) || node.guidance) {
     try {
-      const prompt = buildNarrativePrompt(node, ctx);
-      const res = await aiManager.chat(ctx.aiMode, [
-        { role: 'system', content: '你是 FDE 交付教练，基于项目信息撰写专业、简洁的文档段落。' },
-        { role: 'user', content: prompt },
-      ], { temperature: 0.6, maxTokens: 600 });
-      const text2 = res.text.trim();
+      const text2 = await generateSectionNarrative(ctx.pack.industryId, node, ctx.overview, ctx.sensitive);
       if (text2) {
         fieldMap[node.id] = 'ai.narrative';
         return { ...node, value: text2, filled: true, fieldRef: 'ai.narrative', redHint: undefined };

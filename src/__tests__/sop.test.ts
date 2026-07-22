@@ -186,6 +186,24 @@ describe('SOP CRUD', () => {
     const links = await useSopStore.getState().listLinks(a.id);
     expect(links.length).toBe(0);
   });
+
+  it('deleteSop 在存在未结束项目引用时抛出错误并阻止删除', async () => {
+    const a = await newSop('SOP-Active');
+    mockStorage.listProjects.mockResolvedValueOnce([
+      {
+        projectId: 'proj-1',
+        name: '项目1',
+        industryId: 'custom-x',
+        boundSopId: a.id,
+        status: 'in-progress',
+      },
+    ]);
+
+    await expect(useSopStore.getState().deleteSop(a.id)).rejects.toThrow(/未结束项目/);
+
+    const list = await useSopStore.getState().listSops();
+    expect(list.find((s) => s.id === a.id)).toBeTruthy();
+  });
 });
 
 describe('行业关联双向一致', () => {

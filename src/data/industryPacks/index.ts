@@ -125,6 +125,14 @@ export function listCustomIndustryPacks(): IndustryPack[] {
   return CUSTOM_PACKS.map(withMaterials);
 }
 
+/** 删除自定义行业包（同步更新内存缓存并级联清理存储层）。 */
+export async function deleteCustomPack(industryId: IndustryId): Promise<void> {
+  await storage.deleteCustomPack(industryId);
+  CUSTOM_PACKS = CUSTOM_PACKS.filter((p) => p.industryId !== industryId);
+  delete MATERIALS[industryId];
+  delete OVERRIDES[industryId];
+}
+
 /** 获取某行业包的资料列表（同步读缓存）。 */
 export function getPackMaterials(industryId: IndustryId): PackMaterial[] {
   return MATERIALS[industryId] ?? [];
