@@ -22,7 +22,7 @@ export function buildSeedAiModels(): AiModel[] {
       type: 'cloud',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
       modelName: 'qwen3.6-plus',
-      apiKey: 'sk-b819f4148f4c448a8d029c9b384d88c2',
+      apiKey: '',
       note: '云端大模型，适合非敏感场景；性能强、无需本地算力。',
       industryIds: [],
     },

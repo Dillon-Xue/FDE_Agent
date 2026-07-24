@@ -1,7 +1,7 @@
 // ============================================================================
-// AI 配置（开发调试期凭证，来自 config/ai-providers.json）
-// 渲染进程直接内联默认配置；prod 可由 Electron 主进程注入真实配置文件覆盖。
-// 注意：此为开发期云上凭证，仅用于本地调试；敏感项目强制本地不触云。
+// AI 配置（默认占位，不含真实凭证）
+// 使用前请在「设置 → AI 模型」中填入自己的 API Key。
+// prod 可由 Electron 主进程注入配置文件覆盖。
 // ============================================================================
 
 export interface CloudConfig {
@@ -35,7 +35,7 @@ export const AI_CONFIG: AiConfig = {
     cloud: {
       type: 'aliyun-bailian',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      apiKey: 'sk-b819f4148f4c448a8d029c9b384d88c2',
+      apiKey: '',
       llm: 'qwen3.6-plus',
       embedding: 'text-embedding-v4',
     },
