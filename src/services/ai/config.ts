@@ -36,7 +36,7 @@ export const AI_CONFIG: AiConfig = {
       type: 'aliyun-bailian',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
       apiKey: 'sk-b819f4148f4c448a8d029c9b384d88c2',
-      llm: 'qwen-plus-2025-09-11',
+      llm: 'qwen3.6-plus',
       embedding: 'text-embedding-v4',
     },
     local: {
