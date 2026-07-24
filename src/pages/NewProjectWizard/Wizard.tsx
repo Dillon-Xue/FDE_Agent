@@ -51,6 +51,7 @@ export function NewProjectWizard() {
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState('');
+  const [error, setError] = useState('');
 
   const pack = getIndustryPack(industryId);
   const autoSensitive = AUTO_SENSITIVE.includes(industryId);
@@ -76,22 +77,31 @@ export function NewProjectWizard() {
 
   const handleGenerate = async () => {
     setGenerating(true);
+    setError('');
     setToast('正在结合行业知识库、SOP、模板和项目信息生成计划与文档…');
-    const input: NewProjectInput = {
-      industryId,
-      industryName: pack.name,
-      sensitive,
-      totalWeeks: computeWeeks(overview.period),
-      overview: { ...overview, industryName: pack.name },
-    };
-    const project = await createProjectFromInputAiEnhanced(input);
-    const attachments = attachment ? [{ ...attachment, projectId: project.projectId }] : [];
-    const docs = await generateProjectDocs(project, attachments);
-    await addProject(project, docs);
-    if (attachment) await saveAttachment({ ...attachment, projectId: project.projectId });
-    setGenerating(false);
-    setToast('');
-    navigate(`/projects/${project.projectId}`);
+    try {
+      const input: NewProjectInput = {
+        industryId,
+        industryName: pack.name,
+        sensitive,
+        totalWeeks: computeWeeks(overview.period),
+        overview: { ...overview, industryName: pack.name },
+      };
+      const project = await createProjectFromInputAiEnhanced(input);
+      const attachments = attachment ? [{ ...attachment, projectId: project.projectId }] : [];
+      const docs = await generateProjectDocs(project, attachments);
+      await addProject(project, docs);
+      if (attachment) await saveAttachment({ ...attachment, projectId: project.projectId });
+      setToast('');
+      navigate(`/projects/${project.projectId}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error('[Wizard] 生成失败', e);
+      setError(`项目生成失败：${msg}`);
+      setToast('');
+    } finally {
+      setGenerating(false);
+    }
   };
 
   return (
@@ -170,6 +180,11 @@ export function NewProjectWizard() {
         )}
       </Box>
 
+      {error && (
+        <Alert severity="error" sx={{ mt: 2 }} onClose={() => setError('')}>
+          {error}
+        </Alert>
+      )}
       <Snackbar open={!!toast} autoHideDuration={1500} onClose={() => setToast('')} message={toast} />
     </Box>
   );

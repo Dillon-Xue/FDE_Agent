@@ -37,6 +37,7 @@ export function ProjectDetailPage() {
   const navigate = useNavigate();
   const projects = useProjectStore((s) => s.projects);
   const updateProject = useProjectStore((s) => s.updateProject);
+  const softDelete = useProjectStore((s) => s.softDelete);
   const getDoc = useProjectStore((s) => s.getDoc);
   const saveDoc = useProjectStore((s) => s.saveDoc);
 
@@ -196,6 +197,19 @@ export function ProjectDetailPage() {
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportProjectDocs(project.name, docs)}>按项目导出</Button>
         <Button variant="outlined" startIcon={<AutorenewIcon />} onClick={regenerate} disabled={regenBusy}>
           {regenBusy ? '重新生成中…' : '重新生成计划'}
+        </Button>
+        <Button
+          variant="outlined"
+          color="error"
+          startIcon={<DeleteIcon />}
+          onClick={() => {
+            if (window.confirm('确认删除该项目？关联文档将一并归档，项目可在工作台筛选中查看。')) {
+              softDelete(project.projectId);
+              navigate('/dashboard');
+            }
+          }}
+        >
+          删除项目
         </Button>
       </Box>
 
