@@ -278,9 +278,14 @@ export class DexieAdapter implements StorageService {
       await this.db.sopDocs.bulkDelete(staleIds);
     }
 
-    // 2) 保证 2 条完整文档种子存在（sop-med / sop-gen），缺失才写入。
+    // 2) 同步种子 SOP：删除旧种子（source:'seed' 且不在当前种子列表），写入缺失的新种子。
     const seeds = buildSeedSops();
+    const seedIds = new Set(seeds.map((s) => s.id));
     const remaining = await this.db.sopDocs.toArray();
+    const staleSeeds = remaining.filter((d) => d.source === 'seed' && !seedIds.has(d.id)).map((d) => d.id);
+    if (staleSeeds.length > 0) {
+      await this.db.sopDocs.bulkDelete(staleSeeds);
+    }
     const haveIds = new Set(remaining.map((d) => d.id));
     const missing = seeds.filter((s) => !haveIds.has(s.id));
     if (missing.length > 0) {

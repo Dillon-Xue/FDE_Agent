@@ -1,38 +1,70 @@
 // ============================================================================
-// 行业关联种子数据（v1.2.0，模块 E）
-// 内置包为只读聚合，其关联覆盖持久化于 industry_overrides 表。
-// 本文件导出「纯数据」：每个行业应写入的覆盖（三外键）。
-// 实际写入由 DexieAdapter.ensureSeedIndustryAssoc（幂等）消费并落库。
-//
-// 种子约定（见系统架构设计 §6.6）：
-//   medical  → modelId=aimodel-local-ollama / sopId=sop-med / templateSetId=tplset-med
-//   general  → sopId=sop-gen（通用 SOP；模型 / 模板集留空，可多行业共用）
+// 行业关联种子数据（v2.0.0，由 build-seeds.mjs 生成）
+// 全部 13 个内置行业关联同一 SOP（sop-main）；
+// medical 额外关联医疗模板集（tplset-med）；
+// finance / medical 默认使用本地模型。
 // ============================================================================
 
 import type { IndustryId, IndustryAssocOverride } from '../types';
 
-/** 单条行业关联种子（行业 + 覆盖三外键）。 */
 export interface SeedIndustryAssoc {
   industryId: IndustryId;
   override: IndustryAssocOverride;
 }
 
-/** 构建种子行业关联覆盖（medical 三关联 + general 关联通用 SOP）。 */
 export function buildSeedIndustryAssocs(): SeedIndustryAssoc[] {
   return [
     {
-      industryId: 'medical',
-      override: {
-        modelId: 'aimodel-local-ollama',
-        sopId: 'sop-med',
-        templateSetId: 'tplset-med',
-      },
+      industryId: 'embodied-intelligence',
+      override: { sopId: 'sop-main' },
     },
     {
-      industryId: 'general',
-      override: {
-        sopId: 'sop-gen',
-      },
+      industryId: 'crossborder-ecommerce',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'entertainment',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'energystorage',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'lowaltitude',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'aerospace',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'insurance',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'retail',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'energy',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'manufacturing',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'government',
+      override: { sopId: 'sop-main' },
+    },
+    {
+      industryId: 'finance',
+      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main' },
+    },
+    {
+      industryId: 'medical',
+      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main', templateSetId: 'tplset-med' },
     },
   ];
 }

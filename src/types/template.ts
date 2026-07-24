@@ -32,6 +32,8 @@ export interface SectionNode {
   level: number; // 1-4
   type: NodeType;
   guidance?: string; // 💡 填写指引
+  /** 行业专项增强（运行时由 enhanceTemplate 注入，供 AI 叙述使用；不污染 guidance，避免影响离线 composeNarrative 关键词匹配）。 */
+  industryHint?: string;
   placeholder?: string; // 【】 占位符文本
   value: string;
   filled: boolean;

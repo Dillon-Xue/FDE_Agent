@@ -1,13 +1,9 @@
 // ============================================================================
-// AI 模型种子数据（v1.2.0，模块 D）
-// 提供 1 个本地模型（ollama）+ 1 个云端模型（通义千问）。
-// 首启 aiModels 为空时由 useAiModelStore.hydrate → DexieAdapter.ensureSeedAiModel 写入。
-// 原型阶段 apiKey 明文存 IndexedDB（见产品决策 #8），UI 密码框不回显。
+// AI 模型种子数据（v2.0.0，由 build-seeds.mjs 生成）
 // ============================================================================
 
 import type { AiModel } from '../types';
 
-/** 构建种子 AI 模型（local + cloud 各 1 个）。 */
 export function buildSeedAiModels(): AiModel[] {
   return [
     {
@@ -17,8 +13,8 @@ export function buildSeedAiModels(): AiModel[] {
       baseUrl: 'http://localhost:11434',
       modelName: 'qwen2.5:14b',
       apiKey: '',
-      note: '本地推理，敏感数据不出域；适合医疗 / 金融等敏感行业。',
-      industryIds: ['medical'],
+      note: '本地推理，敏感数据不出域；默认用于医疗 / 金融行业。',
+      industryIds: ['medical', 'finance'],
     },
     {
       id: 'aimodel-cloud-qwen',

@@ -33,6 +33,7 @@ import {
   generateAiEnrichment,
   mergeAiEnrichmentIntoPlan,
   mergeAiEnrichmentIntoCommon,
+  buildFallbackCommon,
   type AiPlanContext,
 } from '../services/ai/aiPlanService';
 import { getAssoc } from '../services/industryAssocService';
@@ -443,8 +444,19 @@ export async function createProjectFromInputAiEnhanced(
   input: NewProjectInput,
   methodology?: MethodologyMap,
 ): Promise<Project> {
+  console.log('[AI] createProjectFromInputAiEnhanced 开始', {
+    industryId: input.industryId,
+    client: input.overview.client,
+    sensitive: input.sensitive,
+  });
   const project = createProjectFromInput(input, methodology);
   const assoc = getAssoc(input.industryId);
+  console.log('[AI] 行业关联配置', {
+    industryId: input.industryId,
+    sopId: assoc.sopId,
+    modelId: assoc.modelId,
+    templateSetId: assoc.templateSetId,
+  });
   const sop = assoc.sopId ? await storage.getSop(assoc.sopId) : undefined;
   const templateSet = assoc.templateSetId ? await storage.getTemplateSet(assoc.templateSetId) : undefined;
   const templateNames = templateSet
@@ -463,10 +475,19 @@ export async function createProjectFromInputAiEnhanced(
   };
 
   const enrichment = await generateAiEnrichment(ctx);
+  console.log('[AI] 是否获取到增强内容:', enrichment ? '是' : '否');
   if (enrichment) {
     project.stages = mergeAiEnrichmentIntoPlan(project.stages, enrichment);
     project.common = mergeAiEnrichmentIntoCommon(project.common, enrichment);
+  } else {
+    console.log('[AI] 增强内容获取失败，使用规则兜底 common');
+    project.common = mergeAiEnrichmentIntoCommon(project.common, { stageEnhancements: {}, common: buildFallbackCommon(ctx) });
   }
+  console.log('[AI] 合并后项目级通用内容', {
+    aiEntryPoints: project.common.aiEntryPoints.length,
+    riskPoints: project.common.riskPoints.length,
+    industryPainPoints: project.common.industryPainPoints.length,
+  });
 
   return project;
 }

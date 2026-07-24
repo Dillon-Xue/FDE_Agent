@@ -1,7 +1,7 @@
 // ============================================================================
 // SopListPage 组件测试（v1.2.0，修改点 1b / 1c）
 // 1) 渲染为表格（一行一个完整 SOP 文档），不再是卡片网格；
-// 2) 默认种子 2 条完整文档（sop-med / sop-gen）均出现；
+// 2) 默认种子 1 条完整文档（sop-main）出现；
 // 3) 不渲染任何「来源」标签（种子 / import / seed 字样均不出现）。
 // ============================================================================
 
@@ -18,12 +18,12 @@ vi.mock('../services/storage', () => ({
 }));
 
 beforeEach(() => {
-  // 直接灌入 2 条完整文档种子，跳过 hydrate（loaded=true 时列表页不触发存储读取）。
+  // 直接灌入种子完整文档，跳过 hydrate（loaded=true 时列表页不触发存储读取）。
   useSopStore.setState({ sops: buildSeedSops(), categories: [], loaded: true });
 });
 
 describe('SopListPage（v1.2.0 列表化 + 隐藏来源）', () => {
-  it('以表格形式渲染 2 条完整文档（非卡片网格）', () => {
+  it('以表格形式渲染 1 条完整文档（非卡片网格）', () => {
     render(
       <MemoryRouter>
         <SopListPage />
@@ -31,9 +31,8 @@ describe('SopListPage（v1.2.0 列表化 + 隐藏来源）', () => {
     );
     // 表格存在
     expect(screen.queryByRole('table')).not.toBeNull();
-    // 两条种子文档标题均出现
-    expect(screen.queryByText('FDE工程师工作SOP（医疗行业示例版）')).not.toBeNull();
-    expect(screen.queryByText('FDE工程师工作SOP（通用版）')).not.toBeNull();
+    // 种子文档标题出现
+    expect(screen.queryByText('FDE工程师工作SOP')).not.toBeNull();
     // 表头列
     expect(screen.queryByText('关联行业')).not.toBeNull();
     expect(screen.queryByText('操作')).not.toBeNull();

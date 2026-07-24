@@ -91,19 +91,19 @@ describe('回归 - planGenerator 7 阶段', () => {
 
 describe('回归 - industryPacks 13 包', () => {
   const EXPECTED_IDS: IndustryId[] = [
-    'medical',
-    'finance',
     'manufacturing',
-    'government',
-    'retail',
-    'energy',
     'lowaltitude',
-    'aerospace',
-    'entertainment',
     'insurance',
     'energystorage',
-    'crossborder',
-    'general',
+    'embodied-intelligence',
+    'medical',
+    'government',
+    'entertainment',
+    'energy',
+    'aerospace',
+    'crossborder-ecommerce',
+    'finance',
+    'retail',
   ];
 
   it('聚合包含 13 个行业包', () => {

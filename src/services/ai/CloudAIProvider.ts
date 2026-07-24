@@ -26,6 +26,16 @@ export class CloudAIProvider implements AIProvider {
 
   async chat(messages: ChatMessage[], opts?: ChatOptions): Promise<ChatResult> {
     const c = AI_CONFIG.providers.cloud;
+    const bodyTokens = messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0);
+    console.log('[AI] CloudAIProvider 发起请求', {
+      model: c.llm,
+      baseURL: c.baseUrl,
+      messageCount: messages.length,
+      bodyChars: bodyTokens,
+      temperature: opts?.temperature ?? 0.7,
+      maxTokens: opts?.maxTokens ?? 1500,
+      json: opts?.json ?? false,
+    });
     const completion = await this.client.chat.completions.create({
       model: c.llm,
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
@@ -37,6 +47,7 @@ export class CloudAIProvider implements AIProvider {
     const usage = completion.usage
       ? { prompt: completion.usage.prompt_tokens, completion: completion.usage.completion_tokens }
       : undefined;
+    console.log('[AI] CloudAIProvider 收到响应', { model: c.llm, textLength: text.length, usage });
     return { text, usage };
   }
 

@@ -1,12 +1,12 @@
 // ============================================================================
 // 场景1 / 场景2 集成测试（v1.2.0，模块 A + E）
 // 场景1：创建医疗行业项目 → 按关联配置生成
-//   ③ 项目 bound* 应快照 aimodel-local-ollama / sop-med / tplset-med
-//   ① 7 阶段计划卡应注入 sop-med 方法论（notes 含「依据 SOP：<标题>」来源标注）
+//   ③ 项目 bound* 应快照 aimodel-local-ollama / sop-main / tplset-med
+//   ① 7 阶段计划卡应注入 sop-main 方法论（notes 含「依据 SOP：<标题>」来源标注）
 //   ② 生成文档应取自 tplset-med 的 17 个 templateIds（而非其他集）
 // 场景2（服务层）：行业关联反向派生过滤（跳转只展示那一个）
-//   getIndustriesBySop('sop-med') / ByTemplateSet('tplset-med') / ByModel('aimodel-local-ollama')
-//   均仅返回 ['medical']
+//   getIndustriesByTemplateSet('tplset-med') / ByModel('aimodel-local-ollama')
+//   均仅返回 ['medical']；getIndustriesBySop('sop-main') 返回全部 13 个行业
 // 行业关联覆盖采用与生产一致的「种子 override」路径写入（ensureSeedIndustryAssoc →
 // storage.saveIndustryOverride → hydrateIndustryCache 合并），不经由 setAssoc，以忠实复现
 // 创建项目快照的真实数据流。
@@ -25,6 +25,7 @@ import { hydrateIndustryCache } from '../data/industryPacks';
 import { buildSeedSops } from '../data/seedSop';
 import { buildSeedTemplateSets } from '../data/seedTemplateSet';
 import { buildSeedAiModels } from '../data/seedAiModel';
+import { buildSeedIndustryAssocs } from '../data/seedIndustryAssoc';
 
 // ---- DocEngine mock（确定性、离线）----
 vi.mock('../services/doc/DocEngine', () => ({
@@ -94,11 +95,13 @@ beforeEach(async () => {
   for (const t of buildSeedTemplateSets()) await mockStorage.saveTemplateSet(t);
   for (const m of buildSeedAiModels()) await mockStorage.saveAiModel(m);
   // 模拟种子行业关联（与生产一致：ensureSeedIndustryAssoc 写 override，而非 setAssoc）
-  await mockStorage.saveIndustryOverride('medical', { modelId: 'aimodel-local-ollama', sopId: 'sop-med', templateSetId: 'tplset-med' });
+  for (const assoc of buildSeedIndustryAssocs()) {
+    await mockStorage.saveIndustryOverride(assoc.industryId, assoc.override);
+  }
   await hydrateIndustryCache();
 });
 
-const SOP_MED_TITLE = 'FDE工程师工作SOP（医疗行业示例版）';
+const SOP_MAIN_TITLE = 'FDE工程师工作SOP';
 
 function makeInput(): NewProjectInput {
   return {
@@ -123,28 +126,28 @@ function makeInput(): NewProjectInput {
 }
 
 describe('场景1 ③：创建医疗项目时 bound* 快照关联配置', () => {
-  it('boundModelId/boundSopId/boundTemplateSetId 分别快照 aimodel-local-ollama / sop-med / tplset-med', () => {
+  it('boundModelId/boundSopId/boundTemplateSetId 分别快照 aimodel-local-ollama / sop-main / tplset-med', () => {
     const project = createProjectFromInput(makeInput());
     expect(project.boundModelId).toBe('aimodel-local-ollama');
-    expect(project.boundSopId).toBe('sop-med');
+    expect(project.boundSopId).toBe('sop-main');
     expect(project.boundTemplateSetId).toBe('tplset-med');
   });
 });
 
-describe('场景1 ①：创建医疗项目时 7 阶段计划卡注入 sop-med 方法论', () => {
-  it('extractSopMethodology 能从 sop-med 整篇内容萃取各阶段方法论（来源标注「依据 SOP：<标题>」）', async () => {
-    const sopMed = (await mockStorage.getSop('sop-med')) as unknown as SopDoc;
-    const methodology = extractSopMethodology(sopMed);
+describe('场景1 ①：创建医疗项目时 7 阶段计划卡注入 sop-main 方法论', () => {
+  it('extractSopMethodology 能从 sop-main 整篇内容萃取各阶段方法论（来源标注「依据 SOP：<标题>」）', async () => {
+    const sopMain = (await mockStorage.getSop('sop-main')) as unknown as SopDoc;
+    const methodology = extractSopMethodology(sopMain);
     const anyWithSource = Object.values(methodology).some((m) => m.notes.some((n) => n.startsWith('依据 SOP：')));
     expect(anyWithSource).toBe(true);
   });
 
   it('createProjectFromInput 注入方法论后，阶段卡 notes 含「依据 SOP：<标题>」来源标注', async () => {
-    const sopMed = (await mockStorage.getSop('sop-med')) as unknown as SopDoc;
-    const methodology = extractSopMethodology(sopMed);
+    const sopMain = (await mockStorage.getSop('sop-main')) as unknown as SopDoc;
+    const methodology = extractSopMethodology(sopMain);
     const project = createProjectFromInput(makeInput(), methodology);
     const allNotes = project.stages.flatMap((s) => s.notes);
-    expect(allNotes.some((n) => n.startsWith(`依据 SOP：${SOP_MED_TITLE}`))).toBe(true);
+    expect(allNotes.some((n) => n.startsWith(`依据 SOP：${SOP_MAIN_TITLE}`))).toBe(true);
     // 不仅是来源标注，还应含萃取到的真实方法论要点
     const stagesWithInjected = project.stages.filter((s) => s.notes.length >= 2);
     expect(stagesWithInjected.length).toBeGreaterThan(0);
@@ -166,22 +169,25 @@ describe('场景1 ②：生成文档取自 tplset-med 的 17 个 templateIds（�
 });
 
 describe('场景2（服务层）：行业关联反向派生过滤（跳转只展示那一个）', () => {
-  it('getIndustriesBySop("sop-med") 仅返回 ["medical"]', () => {
-    expect(getIndustriesBySop('sop-med')).toEqual(['medical']);
+  it('getIndustriesBySop("sop-main") 返回全部 13 个行业', () => {
+    expect(getIndustriesBySop('sop-main').length).toBe(13);
   });
   it('getIndustriesByTemplateSet("tplset-med") 仅返回 ["medical"]', () => {
     expect(getIndustriesByTemplateSet('tplset-med')).toEqual(['medical']);
   });
-  it('getIndustriesByModel("aimodel-local-ollama") 仅返回 ["medical"]', () => {
-    expect(getIndustriesByModel('aimodel-local-ollama')).toEqual(['medical']);
+  it('getIndustriesByModel("aimodel-local-ollama") 返回医疗与金融', () => {
+    expect(getIndustriesByModel('aimodel-local-ollama')).toContain('medical');
+    expect(getIndustriesByModel('aimodel-local-ollama')).toContain('finance');
   });
   it('改绑 medical.sopId 经 setAssoc 后，旧 SOP 反向派生移除 medical、新 SOP 加入', async () => {
-    await setAssoc('medical', { sopId: 'sop-gen' });
-    expect(getIndustriesBySop('sop-med')).not.toContain('medical');
-    expect(getIndustriesBySop('sop-gen')).toContain('medical');
+    await setAssoc('medical', { sopId: 'sop-test' });
+    expect(getIndustriesBySop('sop-main')).not.toContain('medical');
+    expect(getIndustriesBySop('sop-test')).toContain('medical');
+    // 恢复，避免影响后续测试
+    await setAssoc('medical', { sopId: 'sop-main' });
   });
   it('[Bug B] 为行业改绑模型时 setAssoc 不应崩溃（AiModel 需含 industryIds 字段）', async () => {
-    // general 当前无 modelId；改绑模型触发 syncReverse → addIndustryToTarget('model') 读取 AiModel.industryIds
-    await expect(setAssoc('general', { modelId: 'aimodel-local-ollama' })).resolves.toBeDefined();
+    // retail 当前无 modelId；改绑模型触发 syncReverse → addIndustryToTarget('model') 读取 AiModel.industryIds
+    await expect(setAssoc('retail', { modelId: 'aimodel-local-ollama' })).resolves.toBeDefined();
   });
 });

@@ -41,7 +41,7 @@ import { SopEditPage } from './pages/Sop/SopEditPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { AiModeChip } from './components/common';
 import type { AiMode } from './types';
-import { createDemoProject, generateProjectDocs } from './data/planGenerator';
+
 
 // ============================================================================
 // 全局壳：左侧导航 Rail + 顶部条 TopBar + 内容区
@@ -130,14 +130,8 @@ function Layout() {
   useEffect(() => {
     const s = useProjectStore.getState();
     if (!s.loaded) {
-      // 首次启动：加载本地库；若为空则种入医疗示例项目，保证开箱可演示。
-      s.hydrate().then(() => {
-        const st = useProjectStore.getState();
-        if (st.projects.length === 0) {
-          const demo = createDemoProject();
-          generateProjectDocs(demo, []).then((docs) => st.addProject(demo, docs));
-        }
-      });
+      // 首次启动：加载本地项目库，不再预置示例项目。
+      s.hydrate();
     }
     // 加载自定义行业包与资料缓存（内部先 ensureSeedIndustryAssoc 再合并覆盖）。
     useIndustryStore.getState().hydrate();

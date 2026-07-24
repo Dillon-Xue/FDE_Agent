@@ -34,17 +34,23 @@ export async function hasConfiguredModel(industryId: IndustryId): Promise<boolea
  */
 export async function resolveIndustryProvider(industryId: IndustryId, sensitive = false): Promise<AIProvider> {
   const assoc = getAssoc(industryId);
+  console.log('[AI] 解析行业模型', { industryId, sensitive, assocModelId: assoc.modelId, assocSopId: assoc.sopId });
 
   // 1) 行业绑定模型
   if (assoc.modelId) {
     const model = await getAiModelById(assoc.modelId);
     if (model) {
       const provider = new ModelAIProvider(model);
-      if (provider.isAvailable()) {
+      const available = provider.isAvailable();
+      console.log('[AI] 行业绑定模型', { modelId: model.id, type: model.type, available });
+      if (available) {
         // 敏感项目：若绑定的是本地模型，直接可用；若是云端模型，尝试找本地模型兜底
         if (sensitive && model.type !== 'local') {
           const localProvider = await findFirstLocalProvider();
-          if (localProvider) return localProvider;
+          if (localProvider) {
+            console.log('[AI] 敏感项目 fallback 到本地模型');
+            return localProvider;
+          }
         }
         return provider;
       }
@@ -54,11 +60,17 @@ export async function resolveIndustryProvider(industryId: IndustryId, sensitive 
   // 2) 敏感项目：找任意可用本地模型
   if (sensitive) {
     const localProvider = await findFirstLocalProvider();
-    if (localProvider) return localProvider;
+    if (localProvider) {
+      console.log('[AI] 敏感项目使用首个可用本地模型');
+      return localProvider;
+    }
   }
 
   // 3) 兜底默认管理器
-  return defaultManager.getProvider(sensitive ? 'forced-local' : 'cloud');
+  const mode = sensitive ? 'forced-local' : 'cloud';
+  const provider = defaultManager.getProvider(mode);
+  console.log('[AI] 使用默认 provider', { mode, providerType: provider.constructor.name });
+  return provider;
 }
 
 /** 列出全部模型并返回第一个可用本地模型。 */
@@ -76,6 +88,14 @@ export async function chatWithIndustry(
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
   opts?: { temperature?: number; maxTokens?: number; json?: boolean; sensitive?: boolean },
 ): Promise<{ text: string; usage?: { prompt: number; completion: number } }> {
+  console.log('[AI] chatWithIndustry 开始', { industryId, messageCount: messages.length, opts });
   const provider = await resolveIndustryProvider(industryId, opts?.sensitive);
-  return provider.chat(messages, opts);
+  const result = await provider.chat(messages, opts);
+  console.log('[AI] chatWithIndustry 完成', {
+    industryId,
+    providerType: provider.constructor.name,
+    textLength: result.text?.length ?? 0,
+    usage: result.usage,
+  });
+  return result;
 }

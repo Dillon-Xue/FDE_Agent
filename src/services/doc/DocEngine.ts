@@ -147,13 +147,17 @@ async function fillNode(node: SectionNode, ctx: FillContext, fieldMap: FieldMap)
 
   // 无直接字段：叙述性段落尝试 AI 撰写
   if (isNarrative(text) || node.guidance) {
+    console.log('[Doc] 尝试 AI 填充叙述段', { nodeId: node.id, title: node.title, industryId: ctx.pack.industryId });
     try {
       const text2 = await generateSectionNarrative(ctx.pack.industryId, node, ctx.overview, ctx.sensitive);
       if (text2) {
+        console.log('[Doc] AI 填充成功', { nodeId: node.id, title: node.title, textLength: text2.length });
         fieldMap[node.id] = 'ai.narrative';
         return { ...node, value: text2, filled: true, fieldRef: 'ai.narrative', redHint: undefined };
       }
-    } catch {
+      console.log('[Doc] AI 返回空，尝试离线合成', { nodeId: node.id, title: node.title });
+    } catch (e) {
+      console.warn('[Doc] AI 填充失败，尝试离线合成:', e instanceof Error ? e.message : e);
       // AI 不可用：尝试用结构化数据离线合成（下方 composeNarrative）
     }
   }
@@ -168,15 +172,63 @@ async function fillNode(node: SectionNode, ctx: FillContext, fieldMap: FieldMap)
   return { ...node, value: '', filled: false, redHint: '需填写' };
 }
 
+/**
+ * 行业专项增强：把行业包的阶段数据注入 IR 各叶子节点的 industryHint，
+ * 供 AI 叙述（generateSectionNarrative）使用，不影响 guidance（避免污染离线 composeNarrative 关键词匹配）。
+ * 纯函数，深拷贝 IR，不修改入参；无增强数据时原样返回。
+ */
+export function enhanceTemplate(ir: TemplateIR, pack: IndustryPack, stage: number): TemplateIR {
+  if (!pack || !pack.stageEnrichments) return ir;
+  const block = buildEnrichmentBlock(pack, stage);
+  if (!block) return ir;
+  const sections = ir.sections.map((s) => enhanceNode(s, block));
+  return { ...ir, sections };
+}
+
+function enhanceNode(node: SectionNode, block: string): SectionNode {
+  if (node.type === 'heading') {
+    const children = node.children ? node.children.map((c) => enhanceNode(c, block)) : node.children;
+    return { ...node, children };
+  }
+  if (node.type === 'table') return node; // 表格单元格不参与 AI 叙述
+  return { ...node, industryHint: node.industryHint ? `${node.industryHint}\n${block}` : block };
+}
+
+function buildEnrichmentBlock(pack: IndustryPack, stage: number): string | null {
+  const lines: string[] = [];
+  const se = pack.stageEnrichments[stage];
+  if (se) {
+    if (se.notes?.length) lines.push(`行业注意事项：${se.notes.join('；')}`);
+    if (se.risks?.length) lines.push(`行业风险点：${se.risks.map((r) => `${r.text}(${r.level})`).join('；')}`);
+    if (se.aiEntryPoints?.length) lines.push(`AI 可辅助：${se.aiEntryPoints.join('；')}`);
+    if (se.aiLimitations?.length) lines.push(`AI 受限点：${se.aiLimitations.join('；')}`);
+  }
+  const cc = (pack.complianceChecks ?? []).filter((c) => c.stage === stage);
+  if (cc.length) lines.push(`合规要求：${cc.map((c) => `${c.text}(${c.severity === 'block' ? '强约束' : '建议'})`).join('；')}`);
+  const pains = (pack.painPoints ?? []).filter((p) => !p.stageHint || p.stageHint.includes(stage));
+  if (pains.length) lines.push(`行业痛点：${pains.map((p) => (p.quantified ? `${p.title}(${p.quantified})` : p.title)).join('；')}`);
+  const risks = (pack.risks ?? []).filter((r) => !r.stageHint || r.stageHint.includes(stage));
+  if (risks.length) lines.push(`行业风险(全局)：${risks.map((r) => `${r.title}(${r.level})`).join('；')}`);
+  const ais = (pack.aiEntryPoints ?? []).filter((a) => !a.stageHint || a.stageHint.includes(stage));
+  if (ais.length) lines.push(`AI 切入点(全局)：${ais.map((a) => a.title).join('；')}`);
+
+  if (!lines.length) return null;
+  return `🔻 行业专项（${pack.name} · 阶段${stage}）\n${lines.join('\n')}`;
+}
+
 export class DocEngine {
   /**
    * 填充模板 IR。
    * @returns 可编辑的 GeneratedDoc（含 sections / fieldMap / completion / redFieldCount）。
    */
   static async fillTemplate(ir: TemplateIR, ctx: FillContext): Promise<GeneratedDoc> {
+    console.log('[Doc] 开始填充模板', { templateId: ir.templateId, title: ir.title, projectId: ctx.projectId, stage: ctx.stage });
+    // 行业专项增强：把行业包阶段数据注入各节点 industryHint，供 AI 叙述使用（不影响 guidance）
+    const enhancedIr = enhanceTemplate(ir, ctx.pack, ctx.stage);
     const fieldMap: FieldMap = {};
-    const sections = await Promise.all(ir.sections.map((s) => fillNode(s, ctx, fieldMap)));
+    const sections = await Promise.all(enhancedIr.sections.map((s) => fillNode(s, ctx, fieldMap)));
     const { completion, redFieldCount } = computeCompletion(sections);
+    console.log('[Doc] 模板填充完成', { templateId: ir.templateId, completion, redFieldCount });
 
     return {
       docId: `doc-${ctx.projectId}-${ir.templateId}`,
