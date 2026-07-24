@@ -1,12 +1,13 @@
 // ============================================================================
-// 场景1 / 场景2 集成测试（v1.2.0，模块 A + E）
+// 场景1 / 场景2 集成测试（v2.0.0，模块 A + E）
 // 场景1：创建医疗行业项目 → 按关联配置生成
-//   ③ 项目 bound* 应快照 aimodel-local-ollama / sop-main / tplset-med
+//   ③ 项目 bound* 应快照 aimodel-local-ollama / sop-main / tplset-common
 //   ① 7 阶段计划卡应注入 sop-main 方法论（notes 含「依据 SOP：<标题>」来源标注）
-//   ② 生成文档应取自 tplset-med 的 17 个 templateIds（而非其他集）
-// 场景2（服务层）：行业关联反向派生过滤（跳转只展示那一个）
-//   getIndustriesByTemplateSet('tplset-med') / ByModel('aimodel-local-ollama')
-//   均仅返回 ['medical']；getIndustriesBySop('sop-main') 返回全部 13 个行业
+//   ② 生成文档应取自 tplset-common 的 17 个 templateIds（13 行业共用同一套）
+// 场景2（服务层）：行业关联反向派生过滤
+//   getIndustriesByTemplateSet('tplset-common') 返回全部 13 个行业
+//   getIndustriesByModel('aimodel-local-ollama') 返回 medical + finance
+//   getIndustriesBySop('sop-main') 返回全部 13 个行业
 // 行业关联覆盖采用与生产一致的「种子 override」路径写入（ensureSeedIndustryAssoc →
 // storage.saveIndustryOverride → hydrateIndustryCache 合并），不经由 setAssoc，以忠实复现
 // 创建项目快照的真实数据流。
@@ -126,11 +127,11 @@ function makeInput(): NewProjectInput {
 }
 
 describe('场景1 ③：创建医疗项目时 bound* 快照关联配置', () => {
-  it('boundModelId/boundSopId/boundTemplateSetId 分别快照 aimodel-local-ollama / sop-main / tplset-med', () => {
+  it('boundModelId/boundSopId/boundTemplateSetId 分别快照 aimodel-local-ollama / sop-main / tplset-common', () => {
     const project = createProjectFromInput(makeInput());
     expect(project.boundModelId).toBe('aimodel-local-ollama');
     expect(project.boundSopId).toBe('sop-main');
-    expect(project.boundTemplateSetId).toBe('tplset-med');
+    expect(project.boundTemplateSetId).toBe('tplset-common');
   });
 });
 
@@ -154,26 +155,30 @@ describe('场景1 ①：创建医疗项目时 7 阶段计划卡注入 sop-main �
   });
 });
 
-describe('场景1 ②：生成文档取自 tplset-med 的 17 个 templateIds（而非其他集）', () => {
-  it('generateProjectDocs 用 medical 关联模板集的 templateIds 生成，且仅这些', async () => {
+describe('场景1 ②：生成文档取自 tplset-common 的 17 个 templateIds（13 行业共用）', () => {
+  it('generateProjectDocs 用 medical 关联模板集（tplset-common）的 templateIds 生成，且仅这些', async () => {
     const project = createProjectFromInput(makeInput());
-    const medSet = buildSeedTemplateSets().find((t) => t.id === 'tplset-med')!;
-    const docs = await generateProjectDocs(project, [], medSet.templateIds);
+    const commonSet = buildSeedTemplateSets().find((t) => t.id === 'tplset-common')!;
+    const docs = await generateProjectDocs(project, [], commonSet.templateIds);
     expect(docs.length).toBe(17);
     const got = docs.map((d) => d.templateId).sort();
-    const want = [...medSet.templateIds].sort();
+    const want = [...commonSet.templateIds].sort();
     expect(got).toEqual(want);
-    const outside = got.filter((id) => !medSet.templateIds.includes(id));
+    const outside = got.filter((id) => !commonSet.templateIds.includes(id));
     expect(outside).toEqual([]);
   });
 });
 
-describe('场景2（服务层）：行业关联反向派生过滤（跳转只展示那一个）', () => {
+describe('场景2（服务层）：行业关联反向派生过滤（13 行业共用）', () => {
   it('getIndustriesBySop("sop-main") 返回全部 13 个行业', () => {
     expect(getIndustriesBySop('sop-main').length).toBe(13);
   });
-  it('getIndustriesByTemplateSet("tplset-med") 仅返回 ["medical"]', () => {
-    expect(getIndustriesByTemplateSet('tplset-med')).toEqual(['medical']);
+  it('getIndustriesByTemplateSet("tplset-common") 返回全部 13 个行业', () => {
+    const industries = getIndustriesByTemplateSet('tplset-common');
+    expect(industries.length).toBe(13);
+    expect(industries).toContain('medical');
+    expect(industries).toContain('finance');
+    expect(industries).toContain('manufacturing');
   });
   it('getIndustriesByModel("aimodel-local-ollama") 返回医疗与金融', () => {
     expect(getIndustriesByModel('aimodel-local-ollama')).toContain('medical');

@@ -1,5 +1,5 @@
 // ============================================================================
-// 场景3 / 场景4 集成测试（v1.2.0，模块 E 隐藏需求② + C）
+// 场景3 / 场景4 集成测试（v2.0.0，模块 E 隐藏需求② + C）
 // 场景3：取消+二次关联 → 项目变更横幅 → 重新生成
 //   ② diffWithBound(projMed) 在行业关联变更后应 changed=true 且 fields 含变更项
 //   ④ 重新生成：先自动归档（docsSnapshot 含当前文档）→ 按新配置重新生成
@@ -117,7 +117,8 @@ beforeEach(async () => {
   for (const t of buildSeedTemplateSets()) await mockStorage.saveTemplateSet(t);
   for (const m of buildSeedAiModels()) await mockStorage.saveAiModel(m);
   // 模拟种子行业关联（与生产一致：ensureSeedIndustryAssoc 写 override，而非 setAssoc）
-  await mockStorage.saveIndustryOverride('medical', { modelId: 'aimodel-local-ollama', sopId: 'sop-med', templateSetId: 'tplset-med' });
+  // medical 关联 sop-main + tplset-common（13 行业共用同一 SOP/模板集）
+  await mockStorage.saveIndustryOverride('medical', { modelId: 'aimodel-local-ollama', sopId: 'sop-main', templateSetId: 'tplset-common' });
   await hydrateIndustryCache();
 });
 
@@ -175,7 +176,7 @@ describe('场景3 ④ + 场景4 ①：点击「重新生成」→ 自动归档 +
     // ③ bound* 更新为新配置
     expect(result.project.boundSopId).toBe('sop-gen');
     expect(result.project.boundModelId).toBe('aimodel-local-ollama');
-    expect(result.project.boundTemplateSetId).toBe('tplset-med');
+    expect(result.project.boundTemplateSetId).toBe('tplset-common');
 
     // ② 用户已填 section 值保留（不覆盖）
     const regenDoc = result.docs.find((d) => d.docId === 'doc-proj-med-001-tpl-01')!;

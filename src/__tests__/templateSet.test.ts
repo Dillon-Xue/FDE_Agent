@@ -1,7 +1,7 @@
 // ============================================================================
-// 模板集模块单元测试（v1.2.0，模块 B）
+// 模板集模块单元测试（v2.0.0，模块 B）
 // 关键不变量：
-//   1) ensureSeedTemplateSet 幂等种入医疗模板集（tplset-med，含 17 个模板 id）。
+//   1) ensureSeedTemplateSet 幂等种入通用模板集（tplset-common，13 行业共用，含 17 个模板 id）。
 //   2) useTemplateSetStore.hydrate → listTemplateSets 可见种子；saveTemplateSet 新增；deleteTemplateSet 删除。
 // ============================================================================
 
@@ -64,20 +64,23 @@ beforeEach(async () => {
 });
 
 describe('模板集种子与仓库', () => {
-  it('ensureSeedTemplateSet 种入医疗模板集（tplset-med，17 个模板 id）', async () => {
+  it('ensureSeedTemplateSet 种入通用模板集（tplset-common，17 个模板 id，13 行业共用）', async () => {
     await useTemplateSetStore.getState().hydrate();
     const sets = useTemplateSetStore.getState().templateSets;
-    const med = sets.find((s) => s.id === 'tplset-med');
-    expect(med).toBeTruthy();
-    expect(med!.templateIds.length).toBe(17);
-    expect(med!.industryIds).toContain('medical');
+    const common = sets.find((s) => s.id === 'tplset-common');
+    expect(common).toBeTruthy();
+    expect(common!.templateIds.length).toBe(17);
+    expect(common!.industryIds.length).toBe(13);
+    expect(common!.industryIds).toContain('medical');
+    expect(common!.industryIds).toContain('finance');
+    expect(common!.industryIds).toContain('manufacturing');
   });
 
   it('种子幂等：再次 ensure 不重复新增', async () => {
     await useTemplateSetStore.getState().hydrate();
     await useTemplateSetStore.getState().hydrate();
     const sets = useTemplateSetStore.getState().templateSets;
-    expect(sets.filter((s) => s.id === 'tplset-med').length).toBe(1);
+    expect(sets.filter((s) => s.id === 'tplset-common').length).toBe(1);
   });
 
   it('saveTemplateSet 新增自定义模板集；deleteTemplateSet 删除', async () => {

@@ -16,55 +16,55 @@ export function buildSeedIndustryAssocs(): SeedIndustryAssoc[] {
   return [
     {
       industryId: 'embodied-intelligence',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'crossborder-ecommerce',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'entertainment',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'energystorage',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'lowaltitude',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'aerospace',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'insurance',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'retail',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'energy',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'manufacturing',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'government',
-      override: { sopId: 'sop-main' },
+      override: { sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'finance',
-      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main' },
+      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
     {
       industryId: 'medical',
-      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main', templateSetId: 'tplset-med' },
+      override: { modelId: 'aimodel-local-ollama', sopId: 'sop-main', templateSetId: 'tplset-common' },
     },
   ];
 }

@@ -21,14 +21,19 @@ export async function exportDoc(doc: GeneratedDoc, projectName: string): Promise
 
 /** 按项目导出过程文档包（zip，含全部阶段交付物 docx）。 */
 export async function exportProjectDocs(projectName: string, docs: GeneratedDoc[]): Promise<void> {
+  const blob = await exportProjectZip(projectName, docs);
+  saveAs(blob, `${projectName}_过程文档包_V1_${todayStr()}.zip`);
+}
+
+/** 按项目导出过程文档包为 Blob（不保存文件，便于测试断言 + 自定义分发）。 */
+export async function exportProjectZip(projectName: string, docs: GeneratedDoc[]): Promise<Blob> {
   const zip = new JSZip();
   for (const doc of docs) {
     const blob = await DocRenderer.renderToDocx(doc);
     const name = `${projectName}_${doc.templateName}_${doc.version}_${todayStr()}.docx`;
     zip.file(name, blob);
   }
-  const out = await zip.generateAsync({ type: 'blob' });
-  saveAs(out, `${projectName}_过程文档包_V1_${todayStr()}.zip`);
+  return await zip.generateAsync({ type: 'blob' });
 }
 
 /** 导出文档 IR 模板 JSON（用于模板导入导出闭环）。 */

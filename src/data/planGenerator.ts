@@ -544,8 +544,8 @@ export function createDemoProject(): Project {
     requirementVersion: 'V1.0.0',
     // v1.2.0（坑 #8）：demo 项目补 bound*，使变更横幅有基准。
     boundModelId: 'aimodel-local-ollama',
-    boundSopId: 'sop-med',
-    boundTemplateSetId: 'tplset-med',
+    boundSopId: 'sop-main',
+    boundTemplateSetId: 'tplset-common',
   };
 }
 
